@@ -92,6 +92,3 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
 - 公式版は本リポジトリの [Releases](https://github.com/eldomk/rsm-character-counter/releases) から無料で配布しています。これ以外の場所で有料で販売されているものは公式版ではありません。
 - 「文字数カウンター」の名称とアプリアイコンは、公式版を示すものです。改変版やフォークを配布する場合は、公式版と誤認されないよう、別の名称とアイコンを使用してください。
 - アイコンの一部には [Material Symbols](https://github.com/google/material-design-icons)（Apache License 2.0）と [Lucide](https://lucide.dev)（ISC License）を使用しています。
-
-紹介記事はこちら（Electron版）
-https://note.com/eldomk/n/n354603f861c7#7d6b7e80-2aec-4379-b166-e0e58805cb2e
