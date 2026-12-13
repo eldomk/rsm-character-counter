@@ -1,0 +1,71 @@
+[package]
+name = "rsm-character-counter"
+version = "2.0.0"
+edition = "2024"
+description = "A simple character counter app."
+license = "AGPL-3.0-or-later"
+authors = ["eldomk"]
+repository = "https://github.com/eldomk/rsm-character-counter"
+
+[dependencies]
+# unstable-winit-030: access to the winit window (maximize button). The unstable API
+# may change between minor releases, so stay on 1.19.x.
+slint = { version = "~1.19", features = ["unstable-winit-030"] }
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+rfd = "0.18"
+encoding_rs = "0.8"
+# System UI language (also used by Slint to pick the bundled translation).
+sys-locale = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "7"
+webbrowser = "1.2"
+ureq = { version = "3.6", features = ["json"] }
+
+[build-dependencies]
+slint-build = "~1.19"
+# Embeds the icon and version info into the Windows .exe.
+winresource = "0.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# ---- Packaging (cargo-packager) ----------------------------------------------------
+# Windows: `cargo packager --release -f nsis`     -> one-click installer (.exe)
+# Linux:   `cargo packager --release -f appimage` -> AppImage
+# Output goes to target/packages.
+[package.metadata.packager]
+# Used for the output file names: rsm-character-counter_<version>_<arch>-setup.exe
+# (the AppImage is named after the binary). Display names are set per language in
+# packaging/windows/installer.nsi and packaging/linux/main.desktop.
+product-name = "rsm-character-counter"
+identifier = "com.eldomk.CharacterCounter"
+publisher = "eldomk"
+copyright = "Copyright (C) 2025 eldomk"
+category = "Utility"
+license-file = "LICENSE"
+before-packaging-command = "cargo build --release"
+out-dir = "target/packages"
+icons = ["assets/icon.png", "assets/icon.ico"]
+formats = ["nsis", "appimage"]
+
+[[package.metadata.packager.binaries]]
+path = "rsm-character-counter"
+main = true
+
+[package.metadata.packager.nsis]
+template = "packaging/windows/installer.nsi"
+installer-icon = "assets/icon.ico"
+installer-mode = "currentUser"
+
+[package.metadata.packager.appimage]
+# The binary only needs glibc and fontconfig, which every desktop has. Libraries that
+# linuxdeploy would pull in through fontconfig (built against the build machine's newer
+# glibc) are left out so the AppImage runs on older distributions.
+excluded-libraries = ["libpng16.so.16", "libbrotlicommon.so.1", "libbrotlidec.so.1", "libbz2.so.1.0", "libfreetype.so.6", "libexpat.so.1", "libz.so.1"]
+
+[package.metadata.packager.deb]
+# Also used for the AppImage's desktop entry.
+desktop-template = "packaging/linux/main.desktop"

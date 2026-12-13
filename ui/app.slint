@@ -1,0 +1,928 @@
+// Character Counter - A simple tool to count characters copied to the clipboard.
+// Copyright (C) 2025 eldomk
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { Palette } from "std-widgets.slint";
+import { M3 } from "theme.slint";
+import {
+    I18n, TooltipState, IconButton, IconButtonVariant, TextButton, Checkbox, TextArea,
+    CountRow, Divider, MenuBarItem, MenuSurface, MenuItem, WindowControlButton,
+} from "components.slint";
+
+export enum ThemeMode { light, dark, auto }
+export enum LanguageMode { auto, japanese, english }
+export { I18n }
+
+export struct Counts {
+    with-spaces: int,
+    without-newlines: int,
+    without-spaces-and-newlines: int,
+    lines: int,
+    english-words: int,
+    bytes-utf8: int,
+    bytes-utf16: int,
+    bytes-shift-jis: int,
+    bytes-euc-jp: int,
+    bytes-jis: int,
+    manuscript-pages: int,
+}
+
+export component MainWindow inherits Window {
+    title: @tr("RSM Character Counter");
+    icon: @image-url("../assets/icon.png");
+    background: M3.surface;
+    preferred-width: 800px;
+    preferred-height: 800px;
+    min-width: root.compact ? 420px : 540px;
+    min-height: root.compact ? 340px : 600px;
+    max-width: root.compact ? 420px : 100000px;
+    max-height: root.compact ? 585px : 100000px;
+    always-on-top: root.pinned;
+    // Like the legacy version: the in-window menu bar is the title bar.
+    // macOS keeps its native traffic lights over a transparent title bar instead.
+    no-frame: !root.platform-macos;
+    resize-border-width: root.is-maximized ? 0 : 6px;
+
+    // ---- Window frame ----------------------------------------------------
+    in property <bool> platform-macos: false;
+    in property <bool> show-minimize-button: true;
+    in property <bool> show-maximize-button: true;
+    in property <bool> show-close-button: true;
+    callback close-window();
+    // Maximize requested while in compact mode: compact mode ends, then the window maximizes.
+    callback maximize-from-compact();
+
+    // On Hyprland the window manager's own state is used instead: it reports every
+    // tiled and floating window to the app as "maximized".
+    in property <bool> wm-handles-maximize: false;
+    in property <bool> wm-maximized: false;
+    callback wm-set-maximized(bool);
+    private property <bool> is-maximized: root.wm-handles-maximize ? root.wm-maximized : root.maximized;
+
+    function toggle-maximized() {
+        if (root.compact) {
+            root.maximize-from-compact();
+        } else if (root.wm-handles-maximize) {
+            root.wm-set-maximized(!root.wm-maximized);
+        } else {
+            root.maximized = !root.maximized;
+        }
+    }
+    private property <length> bar-padding-left: root.platform-macos ? 80px : 8px;
+
+    // ---- State ---------------------------------------------------------
+    in-out property <string> text;
+    in property <Counts> counts;
+    // Cursor placement after undo/redo (byte offset); the serial triggers it.
+    in property <int> cursor-request;
+    in property <int> cursor-request-serial;
+    in-out property <bool> auto-clipboard: true;
+    in-out property <bool> pinned: false;
+    in-out property <bool> compact: false;
+    in-out property <ThemeMode> theme-mode: ThemeMode.auto;
+    in-out property <bool> details-visible: false;
+    out property <bool> effective-dark: M3.dark;
+
+    // Snackbar
+    in property <string> toast-text;
+    in property <bool> toast-visible;
+
+    // Dialog
+    in property <bool> dialog-visible;
+    in property <string> dialog-title;
+    in property <string> dialog-message;
+    in property <string> dialog-checkbox-text;
+    in-out property <bool> dialog-checkbox-checked;
+    in property <string> dialog-confirm-text: "OK";
+    in property <string> dialog-dismiss-text;
+
+    // ---- Callbacks to Rust ------------------------------------------------
+    callback text-changed(string);
+    callback undo();
+    callback redo();
+    callback copy-text();
+    callback clear-text();
+    callback copy-value(string);
+    callback open-file();
+    callback save-file();
+    callback quit();
+    callback open-manual();
+    callback check-updates();
+    callback show-about();
+    callback compact-changed(bool);
+    callback theme-changed(ThemeMode);
+    callback effective-dark-changed(bool);
+    callback dialog-confirm();
+    callback dialog-dismiss();
+
+    // ---- Theme -----------------------------------------------------------
+    private property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+
+    function apply-theme() {
+        M3.dark = root.theme-mode == ThemeMode.dark || (root.theme-mode == ThemeMode.auto && root.system-dark);
+        root.effective-dark-changed(M3.dark);
+    }
+
+    public function cycle-theme() {
+        if (root.theme-mode == ThemeMode.light) {
+            root.theme-mode = ThemeMode.dark;
+        } else if (root.theme-mode == ThemeMode.dark) {
+            root.theme-mode = ThemeMode.auto;
+        } else {
+            root.theme-mode = ThemeMode.light;
+        }
+    }
+
+    init => {
+        root.apply-theme();
+        keys.focus();
+    }
+    changed system-dark => { root.apply-theme(); }
+    changed theme-mode => {
+        root.apply-theme();
+        root.theme-changed(root.theme-mode);
+    }
+    changed text => { root.text-changed(root.text); }
+
+    private property <length> bar-height: 36px;
+
+    // Moves keyboard focus off the text box (shortcuts keep working).
+    function release-text-focus() {
+        keys.focus();
+    }
+    // Auto-fetch replaces the text, so it must not leave the text box focused.
+    changed auto-clipboard => {
+        if (root.auto-clipboard) {
+            root.release-text-focus();
+        }
+    }
+
+    // ---- Compact mode ----------------------------------------------------
+    private property <bool> pre-compact-auto-clipboard: true;
+    private property <bool> pre-compact-pinned: false;
+
+    changed compact => {
+        if (root.compact) {
+            root.pre-compact-auto-clipboard = root.auto-clipboard;
+            root.pre-compact-pinned = root.pinned;
+            root.auto-clipboard = true;
+            root.pinned = true;
+        } else {
+            root.auto-clipboard = root.pre-compact-auto-clipboard;
+            root.pinned = root.pre-compact-pinned;
+        }
+        root.compact-changed(root.compact);
+    }
+
+    // ---- Menu state --------------------------------------------------------
+    // 0 = file, 1 = tool, 2 = help
+    private property <int> open-menu: -1;
+    private property <int> focused-bar: -1;
+    private property <int> selected-index: -1;
+    private property <bool> alt-pressed: false;
+    private property <bool> alt-action-taken: false;
+
+    function menu-item-count(menu: int) -> int {
+        return menu == 1 ? 7 : 3;
+    }
+
+    function reset-menu() {
+        root.open-menu = -1;
+        root.focused-bar = -1;
+        root.selected-index = -1;
+        root.alt-pressed = false;
+        root.alt-action-taken = false;
+    }
+
+    function activate(menu: int, index: int) {
+        root.reset-menu();
+        if (menu == 0) {
+            if (index == 0) { root.open-file(); }
+            if (index == 1) { root.save-file(); }
+            if (index == 2) { root.quit(); }
+        } else if (menu == 1) {
+            if (index == 0) { root.copy-text(); }
+            if (index == 1) { root.clear-text(); }
+            if (index == 2) { root.auto-clipboard = !root.auto-clipboard; }
+            if (index == 3) { root.pinned = !root.pinned; }
+            if (index == 4) { root.compact = !root.compact; }
+            if (index == 5) { root.cycle-theme(); }
+            if (index == 6) { root.cycle-language(); }
+        } else if (menu == 2) {
+            if (index == 0) { root.open-manual(); }
+            if (index == 1) { root.check-updates(); }
+            if (index == 2) { root.show-about(); }
+        }
+    }
+
+    function bar-clicked(menu: int) {
+        if (root.open-menu == menu) {
+            root.reset-menu();
+        } else {
+            root.open-menu = menu;
+            root.focused-bar = menu;
+            root.selected-index = -1;
+            root.alt-pressed = false;
+        }
+    }
+
+    function bar-hovered(menu: int) {
+        if (root.open-menu >= 0 && root.open-menu != menu) {
+            root.open-menu = menu;
+            root.focused-bar = menu;
+            root.selected-index = -1;
+        }
+    }
+
+    function theme-icon() -> image {
+        if (root.theme-mode == ThemeMode.light) { return @image-url("icons/sun.svg"); }
+        if (root.theme-mode == ThemeMode.dark) { return @image-url("icons/moon.svg"); }
+        return @image-url("icons/system.svg");
+    }
+
+    function theme-tooltip() -> string {
+        if (root.theme-mode == ThemeMode.light) { return @tr("Switch theme (light)"); }
+        if (root.theme-mode == ThemeMode.dark) { return @tr("Switch theme (dark)"); }
+        return @tr("Switch theme (system)");
+    }
+
+    function menu-theme-icon() -> image {
+        if (root.theme-mode == ThemeMode.light) {
+            return @image-url("icons/ms-light-mode.svg");
+        } else if (root.theme-mode == ThemeMode.dark) {
+            return @image-url("icons/ms-dark-mode.svg");
+        }
+        return @image-url("icons/ms-brightness-auto.svg");
+    }
+
+    // ---- Language ------------------------------------------------------------
+    // System language unless chosen in the Tool menu; applied by Rust.
+    in-out property <LanguageMode> language-mode: LanguageMode.auto;
+    callback language-changed(LanguageMode);
+    changed language-mode => { root.language-changed(root.language-mode); }
+
+    public function cycle-language() {
+        if (root.language-mode == LanguageMode.auto) {
+            root.language-mode = LanguageMode.japanese;
+        } else if (root.language-mode == LanguageMode.japanese) {
+            root.language-mode = LanguageMode.english;
+        } else {
+            root.language-mode = LanguageMode.auto;
+        }
+    }
+
+    function language-label() -> string {
+        // Language names are shown in their own language.
+        if (root.language-mode == LanguageMode.japanese) { return @tr("Language: {}", "日本語"); }
+        if (root.language-mode == LanguageMode.english) { return @tr("Language: {}", "English"); }
+        return @tr("Language: {}", @tr("System"));
+    }
+
+    function theme-label() -> string {
+        if (root.theme-mode == ThemeMode.light) { return @tr("Theme: Light"); }
+        if (root.theme-mode == ThemeMode.dark) { return @tr("Theme: Dark"); }
+        return @tr("Theme: System");
+    }
+
+    // ---- Keyboard ------------------------------------------------------------
+    function handle-menu-keys(event: KeyEvent) -> EventResult {
+        if (event.text == Key.Alt) {
+            if (!root.alt-pressed) {
+                root.alt-pressed = true;
+                root.alt-action-taken = false;
+            }
+            return EventResult.accept;
+        }
+
+        if (root.alt-pressed || event.modifiers.alt) {
+            let key = event.text.to-lowercase();
+            let target = key == "f" ? 0 : key == "t" ? 1 : key == "h" ? 2 : -1;
+            if (target >= 0) {
+                root.alt-action-taken = true;
+                root.open-menu = target;
+                root.focused-bar = target;
+                root.selected-index = 0;
+                root.alt-pressed = false;
+                return EventResult.accept;
+            }
+            if (root.alt-pressed) {
+                return EventResult.reject;
+            }
+        }
+
+        if (root.focused-bar < 0) {
+            return EventResult.reject;
+        }
+
+        if (root.open-menu >= 0) {
+            let count = root.menu-item-count(root.open-menu);
+            if (event.text == Key.DownArrow) {
+                root.selected-index = root.selected-index < 0 ? 0 : Math.mod(root.selected-index + 1, count);
+            } else if (event.text == Key.UpArrow) {
+                root.selected-index = root.selected-index < 0 ? count - 1 : Math.mod(root.selected-index - 1 + count, count);
+            } else if (event.text == Key.Return) {
+                if (root.selected-index >= 0) {
+                    root.activate(root.open-menu, root.selected-index);
+                }
+            } else if (event.text == Key.Escape) {
+                root.open-menu = -1;
+                root.selected-index = -1;
+            } else if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                let next = Math.mod(root.open-menu + (event.text == Key.RightArrow ? 1 : -1) + 3, 3);
+                root.open-menu = next;
+                root.focused-bar = next;
+                root.selected-index = 0;
+            }
+        } else {
+            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                root.focused-bar = Math.mod(root.focused-bar + (event.text == Key.RightArrow ? 1 : -1) + 3, 3);
+            } else if (event.text == Key.Return || event.text == Key.DownArrow) {
+                root.open-menu = root.focused-bar;
+                root.selected-index = 0;
+            } else if (event.text == Key.Escape) {
+                root.reset-menu();
+            }
+        }
+        return EventResult.accept;
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+
+        capture-key-pressed(event) => {
+            if (root.dialog-visible) {
+                if (event.text == Key.Escape) {
+                    if (root.dialog-dismiss-text != "") {
+                        root.dialog-dismiss();
+                    } else {
+                        root.dialog-confirm();
+                    }
+                    return EventResult.accept;
+                }
+                if (event.text == Key.Return) {
+                    root.dialog-confirm();
+                    return EventResult.accept;
+                }
+                return EventResult.accept;
+            }
+
+            let key = event.text.to-lowercase();
+            if (event.modifiers.control && event.modifiers.shift && !event.modifiers.alt) {
+                if (key == "c") { root.copy-text(); return EventResult.accept; }
+                if (key == "d") { root.clear-text(); return EventResult.accept; }
+                if (key == "b") { root.auto-clipboard = !root.auto-clipboard; return EventResult.accept; }
+                if (key == "t") { root.pinned = !root.pinned; return EventResult.accept; }
+                if (key == "m") { root.compact = !root.compact; return EventResult.accept; }
+                if (key == "z") { root.redo(); return EventResult.accept; }
+                return EventResult.reject;
+            }
+            if (event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt) {
+                if (key == "o") { root.open-file(); return EventResult.accept; }
+                if (key == "s") { root.save-file(); return EventResult.accept; }
+                if (key == "z") { root.undo(); return EventResult.accept; }
+                if (key == "y") { root.redo(); return EventResult.accept; }
+                return EventResult.reject;
+            }
+            return root.handle-menu-keys(event);
+        }
+
+        capture-key-released(event) => {
+            if (event.text == Key.Alt) {
+                if (root.alt-pressed && !root.alt-action-taken && !root.dialog-visible) {
+                    root.focused-bar = 0;
+                }
+                root.alt-pressed = false;
+            }
+            return EventResult.reject;
+        }
+
+        // ---- Main content ------------------------------------------------
+        main-flick := Flickable {
+            x: 0;
+            y: root.bar-height;
+            width: root.width;
+            height: root.height - root.bar-height;
+            content-width: self.width;
+            content-height: max(self.height, main-layout.min-height);
+
+            // Clicking empty space takes focus away from the text box.
+            TouchArea {
+                width: main-flick.content-width;
+                height: main-flick.content-height;
+                clicked => { root.release-text-focus(); }
+            }
+
+            main-layout := VerticalLayout {
+                width: main-flick.width;
+                height: main-flick.content-height;
+                padding: root.compact ? 8px : 16px;
+                padding-top: root.compact ? 4px : 8px;
+                spacing: root.compact ? 8px : 16px;
+                alignment: root.compact ? LayoutAlignment.start : LayoutAlignment.stretch;
+
+                // Controls (M3 Expressive standard button group)
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: root.compact ? 6px : 8px;
+
+                    IconButton {
+                        icon: @image-url("icons/clipboard-copy.svg");
+                        tooltip: @tr("Copy all text");
+                        variant: IconButtonVariant.filled;
+                        clicked => { root.copy-text(); }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/trash.svg");
+                        tooltip: @tr("Clear all text");
+                        variant: IconButtonVariant.danger;
+                        clicked => { root.clear-text(); }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/clipboard.svg");
+                        tooltip: @tr("Auto-fetch clipboard");
+                        variant: IconButtonVariant.filled;
+                        toggle: true;
+                        selected: root.auto-clipboard;
+                        enabled: !root.compact;
+                        clicked => { root.auto-clipboard = !root.auto-clipboard; }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/pin.svg");
+                        tooltip: @tr("Always on top");
+                        variant: IconButtonVariant.filled;
+                        toggle: true;
+                        selected: root.pinned;
+                        clicked => { root.pinned = !root.pinned; }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/compact.svg");
+                        tooltip: root.compact ? @tr("Back to normal mode") : @tr("Compact mode");
+                        variant: IconButtonVariant.filled;
+                        toggle: true;
+                        selected: root.compact;
+                        clicked => { root.compact = !root.compact; }
+                    }
+                    IconButton {
+                        icon: root.theme-icon();
+                        tooltip: root.theme-tooltip();
+                        variant: IconButtonVariant.standard;
+                        clicked => { root.cycle-theme(); }
+                    }
+                }
+
+                if !root.compact: TextArea {
+                    text <=> root.text;
+                    placeholder: @tr("Type or paste text here");
+                    cursor-request: root.cursor-request;
+                    cursor-request-serial: root.cursor-request-serial;
+                    focused => {
+                        if (root.auto-clipboard) {
+                            root.auto-clipboard = false;
+                        }
+                    }
+                }
+
+                // Counts card
+                Rectangle {
+                    vertical-stretch: 0;
+                    border-radius: root.compact ? M3.corner-large-increased : M3.corner-extra-large;
+                    background: M3.surface-container;
+                    animate background { duration: M3.effects-default; }
+
+                    VerticalLayout {
+                        padding: root.compact ? 12px : 20px;
+                        padding-top: root.compact ? 8px : 16px;
+                        padding-bottom: root.compact ? 8px : 16px;
+                        spacing: root.compact ? 4px : 8px;
+
+                        CountRow { compact: root.compact; label: @tr("Characters"); value: root.counts.with-spaces; copy => { root.copy-value(self.value); } }
+                        CountRow { compact: root.compact; label: @tr("Characters (no line breaks)"); value: root.counts.without-newlines; copy => { root.copy-value(self.value); } }
+                        CountRow { compact: root.compact; label: @tr("Characters (no line breaks or spaces)"); value: root.counts.without-spaces-and-newlines; copy => { root.copy-value(self.value); } }
+                        CountRow { compact: root.compact; label: @tr("Lines"); value: root.counts.lines; copy => { root.copy-value(self.value); } }
+                        CountRow { compact: root.compact; label: @tr("English words"); value: root.counts.english-words; copy => { root.copy-value(self.value); } }
+
+                        Divider { }
+
+                        // Details toggle
+                        HorizontalLayout {
+                            alignment: center;
+                            details-toggle := Rectangle {
+                                height: 36px;
+                                border-radius: details-touch.pressed ? M3.corner-small : self.height / 2;
+                                background: M3.primary.with-alpha(details-touch.pressed ? M3.state-pressed : details-touch.has-hover ? M3.state-hover : 0);
+                                animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+                                animate background { duration: M3.effects-fast; }
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 16px;
+                                    spacing: 6px;
+                                    Image {
+                                        source: @image-url("icons/chevron-down.svg");
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: M3.primary;
+                                        transform-rotation: root.details-visible ? 180deg : 0deg;
+                                        animate transform-rotation { duration: M3.spatial-default; easing: M3.ease-spatial-default; }
+                                    }
+                                    Text {
+                                        text: @tr("Detailed counts");
+                                        color: M3.primary;
+                                        font-size: M3.label-large;
+                                        font-weight: M3.weight-emphasized;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                details-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.details-visible = !root.details-visible; }
+                                }
+                            }
+                        }
+
+                        if root.details-visible: VerticalLayout {
+                            private property <float> reveal: 0;
+                            init => { self.reveal = 1; }
+                            animate reveal { duration: M3.spatial-default; easing: M3.ease-effects; }
+                            opacity: self.reveal;
+                            spacing: root.compact ? 4px : 8px;
+
+                            CountRow { compact: root.compact; label: @tr("Bytes (UTF-8)"); value: root.counts.bytes-utf8; copy => { root.copy-value(self.value); } }
+                            CountRow { compact: root.compact; label: @tr("Bytes (UTF-16)"); value: root.counts.bytes-utf16; copy => { root.copy-value(self.value); } }
+                            CountRow { compact: root.compact; label: @tr("Bytes (Shift-JIS)"); value: root.counts.bytes-shift-jis; copy => { root.copy-value(self.value); } }
+                            CountRow { compact: root.compact; label: @tr("Bytes (EUC-JP)"); value: root.counts.bytes-euc-jp; copy => { root.copy-value(self.value); } }
+                            CountRow { compact: root.compact; label: @tr("Bytes (JIS)"); value: root.counts.bytes-jis; copy => { root.copy-value(self.value); } }
+                            Divider { }
+                            CountRow {
+                                compact: root.compact;
+                                label: @tr("Manuscript paper (400 chars)");
+                                value: @tr("{} sheets", root.counts.manuscript-pages);
+                                copy => { root.copy-value(root.counts.manuscript-pages); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Click-away scrim for open menus ----------------------------------
+        if root.open-menu >= 0 || root.focused-bar >= 0: TouchArea {
+            clicked => { root.reset-menu(); }
+        }
+
+        // ---- Menu bar ----------------------------------------------------------
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.bar-height;
+            background: M3.surface-container;
+            animate background { duration: M3.effects-default; }
+
+            // Empty parts of the bar move the window; double-click maximizes.
+            WindowMoveArea {
+                TouchArea {
+                    clicked => { root.release-text-focus(); }
+                    double-clicked => { root.toggle-maximized(); }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: root.bar-padding-left;
+                padding-right: 8px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 4px;
+
+                bar-file := MenuBarItem {
+                    text: @tr("File");
+                    mnemonic: "F";
+                    show-mnemonic: root.alt-pressed;
+                    open: root.open-menu == 0;
+                    focused: root.focused-bar == 0;
+                    clicked => { root.bar-clicked(0); }
+                    changed has-hover => { if (self.has-hover) { root.bar-hovered(0); } }
+                }
+                bar-tool := MenuBarItem {
+                    text: @tr("Tools");
+                    mnemonic: "T";
+                    show-mnemonic: root.alt-pressed;
+                    open: root.open-menu == 1;
+                    focused: root.focused-bar == 1;
+                    clicked => { root.bar-clicked(1); }
+                    changed has-hover => { if (self.has-hover) { root.bar-hovered(1); } }
+                }
+                bar-help := MenuBarItem {
+                    text: @tr("Help");
+                    mnemonic: "H";
+                    show-mnemonic: root.alt-pressed;
+                    open: root.open-menu == 2;
+                    focused: root.focused-bar == 2;
+                    clicked => { root.bar-clicked(2); }
+                    changed has-hover => { if (self.has-hover) { root.bar-hovered(2); } }
+                }
+
+                // Space between the menus and the window controls (part of the move area).
+                Rectangle { horizontal-stretch: 1; }
+
+                if !root.platform-macos: HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 4px;
+                    if root.show-minimize-button: WindowControlButton {
+                        icon: @image-url("icons/window-minimize.svg");
+                        tooltip: @tr("Minimize");
+                        clicked => { root.minimized = true; }
+                    }
+                    if root.show-maximize-button: WindowControlButton {
+                        icon: root.is-maximized && !root.compact ? @image-url("icons/window-restore.svg") : @image-url("icons/window-maximize.svg");
+                        tooltip: root.is-maximized && !root.compact ? @tr("Restore") : @tr("Maximize");
+                        clicked => { root.toggle-maximized(); }
+                    }
+                    if root.show-close-button: WindowControlButton {
+                        icon: @image-url("icons/window-close.svg");
+                        tooltip: @tr("Close");
+                        destructive: true;
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+        }
+
+        // ---- Dropdown menus ------------------------------------------------------
+        if root.open-menu == 0: MenuSurface {
+            x: bar-file.x;
+            y: root.bar-height - 2px;
+            width: 280px;
+            height: file-items.preferred-height;
+            file-items := VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                MenuItem { text: @tr("Open .txt"); icon: @image-url("icons/ms-file-open.svg"); shortcut: "Ctrl+O"; highlighted: root.selected-index == 0; activated => { root.activate(0, 0); } hovered => { root.selected-index = 0; } }
+                MenuItem { text: @tr("Save as .txt"); icon: @image-url("icons/ms-save.svg"); shortcut: "Ctrl+S"; highlighted: root.selected-index == 1; activated => { root.activate(0, 1); } hovered => { root.selected-index = 1; } }
+                MenuItem { text: @tr("Quit"); icon: @image-url("icons/ms-exit-to-app.svg"); highlighted: root.selected-index == 2; activated => { root.activate(0, 2); } hovered => { root.selected-index = 2; } }
+            }
+        }
+
+        if root.open-menu == 1: MenuSurface {
+            x: bar-tool.x;
+            y: root.bar-height - 2px;
+            width: min(340px, root.width - self.x - 8px);
+            height: tool-items.preferred-height;
+            tool-items := VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 2px;
+                MenuItem { text: @tr("Copy all text"); icon: @image-url("icons/ms-content-copy.svg"); shortcut: "Ctrl+Shift+C"; highlighted: root.selected-index == 0; activated => { root.activate(1, 0); } hovered => { root.selected-index = 0; } }
+                MenuItem { text: @tr("Clear all text"); icon: @image-url("icons/ms-delete.svg"); shortcut: "Ctrl+Shift+D"; highlighted: root.selected-index == 1; activated => { root.activate(1, 1); } hovered => { root.selected-index = 1; } }
+                MenuItem { text: @tr("Auto-fetch clipboard"); icon: @image-url("icons/ms-content-paste-go.svg"); shortcut: "Ctrl+Shift+B"; is-toggle: true; checked: root.auto-clipboard; highlighted: root.selected-index == 2; activated => { root.activate(1, 2); } hovered => { root.selected-index = 2; } }
+                MenuItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
+                MenuItem { text: @tr("Compact mode"); icon: @image-url("icons/ms-close-fullscreen.svg"); shortcut: "Ctrl+Shift+M"; is-toggle: true; checked: root.compact; highlighted: root.selected-index == 4; activated => { root.activate(1, 4); } hovered => { root.selected-index = 4; } }
+                MenuItem { text: root.theme-label(); icon: root.menu-theme-icon(); highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
+                MenuItem { text: root.language-label(); icon: @image-url("icons/ms-translate.svg"); highlighted: root.selected-index == 6; activated => { root.activate(1, 6); } hovered => { root.selected-index = 6; } }
+            }
+        }
+
+        if root.open-menu == 2: MenuSurface {
+            x: bar-help.x;
+            y: root.bar-height - 2px;
+            width: min(240px, root.width - self.x - 8px);
+            height: help-items.preferred-height;
+            help-items := VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                MenuItem { text: @tr("How to use"); icon: @image-url("icons/ms-help.svg"); highlighted: root.selected-index == 0; activated => { root.activate(2, 0); } hovered => { root.selected-index = 0; } }
+                MenuItem { text: @tr("Check for updates..."); icon: @image-url("icons/ms-update.svg"); highlighted: root.selected-index == 1; activated => { root.activate(2, 1); } hovered => { root.selected-index = 1; } }
+                MenuItem { text: @tr("About"); icon: @image-url("icons/ms-info.svg"); highlighted: root.selected-index == 2; activated => { root.activate(2, 2); } hovered => { root.selected-index = 2; } }
+            }
+        }
+
+        // ---- Snackbar --------------------------------------------------------------
+        snackbar := Rectangle {
+            width: min(root.width - 32px, snack-layout.preferred-width);
+            height: snack-layout.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height - (root.toast-visible ? 20px : 8px);
+            opacity: root.toast-visible ? 1 : 0;
+            border-radius: M3.corner-extra-small;
+            background: M3.inverse-surface;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000030;
+            animate opacity { duration: M3.effects-default; easing: M3.ease-effects; }
+            animate y { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+
+            snack-layout := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                Text {
+                    text: root.toast-text;
+                    color: M3.inverse-on-surface;
+                    font-size: M3.body-medium;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // ---- Tooltip ------------------------------------------------------------------
+        if TooltipState.visible: Rectangle {
+            width: tip-layout.preferred-width;
+            height: tip-layout.preferred-height;
+            x: max(4px, min(root.width - self.width - 4px, TooltipState.x - self.width / 2));
+            y: TooltipState.y;
+            border-radius: M3.corner-extra-small;
+            background: M3.inverse-surface;
+
+            tip-layout := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                Text {
+                    text: TooltipState.text;
+                    color: M3.inverse-on-surface;
+                    font-size: M3.body-small;
+                }
+            }
+        }
+
+        // ---- Dialog --------------------------------------------------------------------
+        if root.dialog-visible: Rectangle {
+            background: M3.scrim.with-alpha(0.32);
+
+            TouchArea { }
+
+            Rectangle {
+                width: min(root.width - 48px, 420px);
+                height: dialog-layout.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: M3.corner-extra-large;
+                background: M3.surface-container-high;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000040;
+
+                dialog-layout := VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+
+                    Text {
+                        text: root.dialog-title;
+                        color: M3.on-surface;
+                        font-size: M3.headline-small;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.dialog-message;
+                        color: M3.on-surface-variant;
+                        font-size: M3.body-medium;
+                        wrap: word-wrap;
+                    }
+                    if root.dialog-checkbox-text != "": Checkbox {
+                        text: root.dialog-checkbox-text;
+                        checked <=> root.dialog-checkbox-checked;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        if root.dialog-dismiss-text != "": TextButton {
+                            text: root.dialog-dismiss-text;
+                            clicked => { root.dialog-dismiss(); }
+                        }
+                        TextButton {
+                            text: root.dialog-confirm-text;
+                            clicked => { root.dialog-confirm(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Link {
+    in property <string> text;
+    in property <string> url;
+    callback open(string);
+    Text {
+        text: root.text;
+        color: M3.primary;
+        font-size: M3.body-medium;
+        font-weight: M3.weight-medium;
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: touch.has-hover ? M3.primary : transparent;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(root.url); }
+    }
+}
+
+component Bullet {
+    Rectangle {
+        width: 6px;
+        height: 6px;
+        y: 8px;
+        border-radius: 3px;
+        background: M3.primary;
+    }
+    width: 6px;
+}
+
+export component ManualWindow inherits Window {
+    title: @tr("How to use");
+    icon: @image-url("../assets/icon.png");
+    background: M3.surface;
+    width: 480px;
+    height: 400px;
+
+    in property <bool> dark;
+    callback open-url(string);
+
+    init => { M3.dark = root.dark; }
+    changed dark => { M3.dark = root.dark; }
+
+    manual-flick := Flickable {
+        content-height: manual-layout.preferred-height;
+        // Wrap text to the window width.
+        manual-layout := VerticalLayout {
+            width: manual-flick.width;
+            padding: 24px;
+            spacing: 16px;
+            alignment: start;
+
+            Text {
+                text: @tr("How to use");
+                color: M3.on-surface;
+                font-size: M3.headline-small;
+                font-weight: M3.weight-emphasized;
+            }
+
+            Rectangle {
+                border-radius: M3.corner-large-increased;
+                background: M3.surface-container;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Bullet { }
+                        Text { text: @tr("Paste copied text, or type text directly."); wrap: word-wrap; color: M3.on-surface-variant; font-size: M3.body-medium; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Bullet { }
+                        Text { text: @tr("Open and save text files from the \"File\" menu at the top of the window."); wrap: word-wrap; color: M3.on-surface-variant; font-size: M3.body-medium; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Bullet { }
+                        Text { text: @tr("You can also fetch the clipboard automatically or keep the window on top."); wrap: word-wrap; color: M3.on-surface-variant; font-size: M3.body-medium; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Bullet { }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: @tr("If you have feedback or find a bug,"); wrap: word-wrap; color: M3.on-surface-variant; font-size: M3.body-medium; }
+                            HorizontalLayout {
+                                alignment: start;
+                                Link {
+                                    text: @tr("please send it via this form");
+                                    url: "https://docs.google.com/forms/d/e/1FAIpQLSfXbrbkhEyqNYiUnnDb5oJNjrf1wa0N6Bz2ETr1uf_lXmBtdw/viewform";
+                                    open(url) => { root.open-url(url); }
+                                }
+                                Text { text: @tr("after-form-link" => "."); color: M3.on-surface-variant; font-size: M3.body-medium; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                Text { text: @tr("For details, see "); color: M3.on-surface-variant; font-size: M3.body-medium; }
+                Link {
+                    text: @tr("this article (Japanese)");
+                    url: "https://note.com/eldomk/n/n354603f861c7#7d6b7e80-2aec-4379-b166-e0e58805cb2e";
+                    open(url) => { root.open-url(url); }
+                }
+                Text { text: @tr("after-article-link" => "."); color: M3.on-surface-variant; font-size: M3.body-medium; }
+            }
+            Text {
+                text: @tr("(Links open in your web browser.)");
+                color: M3.on-surface-variant;
+                font-size: M3.body-small;
+            }
+        }
+    }
+}

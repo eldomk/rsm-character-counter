@@ -1,0 +1,79 @@
+// Character Counter - A simple tool to count characters copied to the clipboard.
+// Copyright (C) 2025 eldomk
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Material 3 Expressive design tokens.
+// Color scheme: tonal palette generated around the legacy brand color (#5c5cff).
+
+export global M3 {
+    in-out property <bool> dark: false;
+
+    // ---- Color roles ---------------------------------------------------
+    out property <color> primary: dark ? #bfc2ff : #4c51bf;
+    out property <color> on-primary: dark ? #1d2089 : #ffffff;
+    out property <color> primary-container: dark ? #353a9f : #e0e0ff;
+    out property <color> on-primary-container: dark ? #e0e0ff : #2f3290;
+    out property <color> secondary: dark ? #c5c4dd : #5c5d72;
+    out property <color> on-secondary: dark ? #2e2f42 : #ffffff;
+    out property <color> secondary-container: dark ? #444559 : #e1e0f9;
+    out property <color> on-secondary-container: dark ? #e1e0f9 : #44455a;
+    out property <color> tertiary: dark ? #e7b9d5 : #78536b;
+    out property <color> tertiary-container: dark ? #5e3c53 : #ffd8ee;
+    out property <color> on-tertiary-container: dark ? #ffd8ee : #5e3c53;
+    out property <color> error: dark ? #ffb4ab : #ba1a1a;
+    out property <color> on-error: dark ? #690005 : #ffffff;
+    out property <color> error-container: dark ? #93000a : #ffdad6;
+    out property <color> on-error-container: dark ? #ffdad6 : #93000a;
+    out property <color> surface: dark ? #131318 : #fbf8ff;
+    out property <color> on-surface: dark ? #e4e1e9 : #1b1b21;
+    out property <color> on-surface-variant: dark ? #c7c5d0 : #46464f;
+    out property <color> surface-container-lowest: dark ? #0e0e13 : #ffffff;
+    out property <color> surface-container-low: dark ? #1b1b21 : #f5f2fa;
+    out property <color> surface-container: dark ? #1f1f25 : #efedf4;
+    out property <color> surface-container-high: dark ? #2a292f : #eae7ef;
+    out property <color> surface-container-highest: dark ? #35343a : #e4e1e9;
+    out property <color> outline: dark ? #91909a : #777680;
+    out property <color> outline-variant: dark ? #46464f : #c7c5d0;
+    out property <color> inverse-surface: dark ? #e4e1e9 : #303036;
+    out property <color> inverse-on-surface: dark ? #303036 : #f2eff7;
+    out property <color> inverse-primary: dark ? #4c51bf : #bfc2ff;
+    out property <color> scrim: #000000;
+
+    // ---- State layer opacities ------------------------------------------
+    out property <float> state-hover: 0.08;
+    out property <float> state-focus: 0.10;
+    out property <float> state-pressed: 0.10;
+    out property <float> disabled-content: 0.38;
+    out property <float> disabled-container: 0.10;
+
+    // ---- Shape (corner radius scale, M3 Expressive) ---------------------
+    out property <length> corner-extra-small: 4px;
+    out property <length> corner-small: 8px;
+    out property <length> corner-medium: 12px;
+    out property <length> corner-large: 16px;
+    out property <length> corner-large-increased: 20px;
+    out property <length> corner-extra-large: 28px;
+    out property <length> corner-extra-large-increased: 32px;
+
+    // ---- Motion (M3 Expressive spring approximations) -------------------
+    out property <duration> spatial-fast: 350ms;
+    out property <duration> spatial-default: 500ms;
+    out property <duration> effects-fast: 150ms;
+    out property <duration> effects-default: 200ms;
+    out property <easing> ease-spatial-fast: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    out property <easing> ease-spatial-default: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+    out property <easing> ease-effects: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+
+    // ---- Typography ------------------------------------------------------
+    out property <length> headline-small: 24px;
+    out property <length> title-large: 22px;
+    out property <length> title-medium: 16px;
+    out property <length> body-large: 16px;
+    out property <length> body-medium: 14px;
+    out property <length> body-small: 12px;
+    out property <length> label-large: 14px;
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-emphasized: 700;
+    out property <string> mono-family: "monospace";
+}

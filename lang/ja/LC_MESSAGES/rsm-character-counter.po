@@ -1,0 +1,166 @@
+# Japanese translation of the Slint UI (msgid = English source text).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+
+msgid "Switch theme (light)"
+msgstr "テーマの切り替え(ライトテーマ)"
+
+msgid "Switch theme (dark)"
+msgstr "テーマの切り替え(ダークテーマ)"
+
+msgid "Switch theme (system)"
+msgstr "テーマの切り替え(システムテーマ)"
+
+msgid "Theme: Light"
+msgstr "テーマ: ライト"
+
+msgid "Theme: Dark"
+msgstr "テーマ: ダーク"
+
+msgid "Theme: System"
+msgstr "テーマ: システム"
+
+msgid "Copy all text"
+msgstr "テキスト全体をコピー"
+
+msgid "Clear all text"
+msgstr "テキスト全体をクリア"
+
+msgid "Auto-fetch clipboard"
+msgstr "クリップボード自動取得"
+
+msgid "Always on top"
+msgstr "常に手前に表示"
+
+msgid "Back to normal mode"
+msgstr "通常モードに戻す"
+
+msgid "Compact mode"
+msgstr "コンパクトモード"
+
+msgid "Type or paste text here"
+msgstr "ここにテキストを入力またはペーストしてください"
+
+msgid "Characters"
+msgstr "文字数"
+
+msgid "Characters (no line breaks)"
+msgstr "文字数 (改行除く)"
+
+msgid "Characters (no line breaks or spaces)"
+msgstr "文字数 (改行、空白除く)"
+
+msgid "Lines"
+msgstr "行数"
+
+msgid "English words"
+msgstr "英単語数"
+
+msgid "Detailed counts"
+msgstr "詳細なカウント"
+
+msgid "Bytes (UTF-8)"
+msgstr "バイト数 (UTF-8)"
+
+msgid "Bytes (UTF-16)"
+msgstr "バイト数 (UTF-16)"
+
+msgid "Bytes (Shift-JIS)"
+msgstr "バイト数 (Shift-JIS)"
+
+msgid "Bytes (EUC-JP)"
+msgstr "バイト数 (EUC-JP)"
+
+msgid "Bytes (JIS)"
+msgstr "バイト数 (JIS)"
+
+msgid "Manuscript paper (400 chars)"
+msgstr "原稿用紙 (400字)"
+
+msgid "File"
+msgstr "ファイル"
+
+msgid "Tools"
+msgstr "ツール"
+
+msgid "Help"
+msgstr "ヘルプ"
+
+msgid "Minimize"
+msgstr "最小化"
+
+msgid "Restore"
+msgstr "元に戻す"
+
+msgid "Maximize"
+msgstr "最大化"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Open .txt"
+msgstr ".txtを読み込む"
+
+msgid "Save as .txt"
+msgstr ".txtとして保存"
+
+msgid "Quit"
+msgstr "終了"
+
+msgid "How to use"
+msgstr "使用方法"
+
+msgid "Check for updates..."
+msgstr "更新を確認..."
+
+msgid "About"
+msgstr "バージョン情報"
+
+msgid "Paste copied text, or type text directly."
+msgstr "テキストをコピーしてペーストするか、直接テキストを打つことができます。"
+
+msgid "Open and save text files from the \"File\" menu at the top of the window."
+msgstr "テキストファイルの読み込み・保存はウィンドウ上部の「ファイル」メニューから行えます。"
+
+msgid "You can also fetch the clipboard automatically or keep the window on top."
+msgstr "クリップボードの内容を自動で取得したり、ウィンドウを最前面に固定することもできます。"
+
+msgid "If you have feedback or find a bug,"
+msgstr "ご意見やご感想、不具合などがあれば、"
+
+msgid "please send it via this form"
+msgstr "こちらのフォーム"
+
+msgctxt "after-form-link"
+msgid "."
+msgstr "に送信して頂けると幸いです。"
+
+msgctxt "after-article-link"
+msgid "."
+msgstr "を参照して下さい"
+
+msgid "For details, see "
+msgstr "詳細な使い方は"
+
+msgid "this article (Japanese)"
+msgstr "こちらの記事"
+
+msgid "(Links open in your web browser.)"
+msgstr "(リンクは外部ブラウザで開きます)"
+
+msgid "Copy value"
+msgstr "数値をコピー"
+
+msgid "RSM Character Counter"
+msgstr "RSM文字数カウンター"
+
+msgid "{} sheets"
+msgstr "{} 枚"
+
+msgid "Language: {}"
+msgstr "言語: {}"
+
+msgid "System"
+msgstr "システム"

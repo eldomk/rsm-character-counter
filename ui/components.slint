@@ -1,0 +1,578 @@
+// Character Counter - A simple tool to count characters copied to the clipboard.
+// Copyright (C) 2025 eldomk
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Material 3 Expressive components used by the app.
+
+import { M3 } from "theme.slint";
+
+// UI language, set from Rust together with the bundled translation.
+export global I18n {
+    in-out property <bool> japanese: true;
+}
+
+// Shared tooltip state. Components publish their tooltip here and the
+// window draws it in an overlay so it is never clipped or covered.
+export global TooltipState {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> visible;
+}
+
+export enum IconButtonVariant { standard, filled, tonal, danger }
+
+// M3 Expressive icon button.
+// - round at rest, morphs toward a square while pressed
+// - toggle buttons turn square when selected
+// - widens while pressed (button group behaviour)
+export component IconButton {
+    in property <image> icon;
+    in property <string> tooltip;
+    in property <IconButtonVariant> variant: standard;
+    in property <bool> toggle: false;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    in property <length> size: 40px;
+    in property <length> icon-size: 20px;
+    callback clicked;
+
+    private property <bool> pressed: touch.pressed && root.enabled;
+    private property <color> container-color: {
+        if (!root.enabled) {
+            return root.variant == IconButtonVariant.standard ? transparent : M3.on-surface.with-alpha(M3.disabled-container);
+        }
+        if (root.toggle) {
+            if (root.variant == IconButtonVariant.standard) {
+                return root.selected ? M3.primary-container : transparent;
+            }
+            return root.selected ? M3.primary : M3.surface-container-highest;
+        }
+        if (root.variant == IconButtonVariant.filled) { return M3.primary; }
+        if (root.variant == IconButtonVariant.tonal) { return M3.secondary-container; }
+        if (root.variant == IconButtonVariant.danger) { return M3.error-container; }
+        return transparent;
+    }
+    private property <color> content-color: {
+        if (!root.enabled) { return M3.on-surface.with-alpha(M3.disabled-content); }
+        if (root.toggle) {
+            if (root.variant == IconButtonVariant.standard) {
+                return root.selected ? M3.on-primary-container : M3.on-surface-variant;
+            }
+            return root.selected ? M3.on-primary : M3.on-surface-variant;
+        }
+        if (root.variant == IconButtonVariant.filled) { return M3.on-primary; }
+        if (root.variant == IconButtonVariant.tonal) { return M3.on-secondary-container; }
+        if (root.variant == IconButtonVariant.danger) { return M3.on-error-container; }
+        return M3.on-surface-variant;
+    }
+    private property <length> radius: {
+        if (root.pressed) { return M3.corner-small; }
+        if (root.toggle && root.selected) { return M3.corner-medium; }
+        return root.size / 2;
+    }
+
+    width: root.pressed ? root.size * 1.2 : root.size;
+    height: root.size;
+    animate width { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+
+    container := Rectangle {
+        border-radius: root.radius;
+        background: root.container-color;
+        animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+        animate background { duration: M3.effects-default; easing: M3.ease-effects; }
+
+        // state layer
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: root.content-color.with-alpha(
+                !root.enabled ? 0 : root.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : 0);
+            animate background { duration: M3.effects-fast; }
+        }
+
+        Image {
+            source: root.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: root.content-color;
+            animate colorize { duration: M3.effects-default; easing: M3.ease-effects; }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            TooltipState.visible = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (!self.has-hover && TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+        }
+    }
+
+    // Plain tooltip after a short hover delay.
+    Timer {
+        interval: 600ms;
+        running: touch.has-hover && root.tooltip != "" && !TooltipState.visible;
+        triggered => {
+            TooltipState.text = root.tooltip;
+            TooltipState.x = root.absolute-position.x + root.width / 2;
+            TooltipState.y = root.absolute-position.y + root.height + 4px;
+            TooltipState.visible = true;
+        }
+    }
+}
+
+// M3 text button (used in dialogs).
+export component TextButton {
+    in property <string> text;
+    callback clicked;
+
+    private property <bool> pressed: touch.pressed;
+    height: 40px;
+    min-width: 48px;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        border-radius: root.pressed ? M3.corner-small : self.height / 2;
+        background: M3.primary.with-alpha(root.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : 0);
+        animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+        animate background { duration: M3.effects-fast; }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: M3.primary;
+            font-size: M3.label-large;
+            font-weight: M3.weight-medium;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// M3 checkbox with label.
+export component Checkbox {
+    in property <string> text;
+    in-out property <bool> checked;
+
+    height: 40px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: M3.on-surface.with-alpha(touch.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : 0);
+
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 2px;
+                border-width: root.checked ? 0 : 2px;
+                border-color: M3.on-surface-variant;
+                background: root.checked ? M3.primary : transparent;
+                animate background { duration: M3.effects-fast; }
+
+                Image {
+                    source: @image-url("icons/check.svg");
+                    width: 14px;
+                    height: 14px;
+                    colorize: M3.on-primary;
+                    opacity: root.checked ? 1 : 0;
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: M3.on-surface;
+            font-size: M3.body-medium;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+// Multi-line M3 outlined text field.
+export component TextArea {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <int> cursor-request;
+    in property <int> cursor-request-serial;
+    callback focused();
+
+    // Only while editing: placing the cursor must not focus the box, since focusing
+    // it turns clipboard auto-fetch off.
+    changed cursor-request-serial => {
+        if (input.has-focus) {
+            input.set-selection-offsets(root.cursor-request, root.cursor-request);
+        }
+    }
+
+    min-height: 150px;
+    vertical-stretch: 1;
+
+    private property <length> line-height: input.font-size * 1.5;
+
+    Rectangle {
+        border-radius: M3.corner-large;
+        background: M3.surface-container-lowest;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? M3.primary : touch.has-hover ? M3.on-surface : M3.outline;
+        animate border-color { duration: M3.effects-default; easing: M3.ease-effects; }
+        animate background { duration: M3.effects-default; }
+    }
+
+    // A touch area under the editor that only tracks hover and focuses the input.
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    flick := Flickable {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        height: parent.height - 24px;
+        content-width: self.width;
+        content-height: max(self.height, input.preferred-height);
+
+        input := TextInput {
+            width: flick.width;
+            height: max(flick.height, self.preferred-height);
+            text <=> root.text;
+            wrap: word-wrap;
+            single-line: false;
+            font-size: M3.body-large;
+            color: M3.on-surface;
+            selection-background-color: M3.primary.with-alpha(0.3);
+            selection-foreground-color: M3.on-surface;
+
+            cursor-position-changed(cpos) => {
+                if (cpos.y + flick.content-y < 0) {
+                    flick.content-y = -cpos.y;
+                } else if (cpos.y + root.line-height + flick.content-y > flick.height) {
+                    flick.content-y = flick.height - cpos.y - root.line-height;
+                }
+            }
+
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.focused();
+                }
+            }
+        }
+    }
+
+    if root.text == "": Text {
+        x: 16px;
+        y: 12px;
+        text: root.placeholder;
+        color: M3.on-surface-variant;
+        font-size: M3.body-large;
+    }
+
+    // Scroll indicator
+    if flick.content-height > flick.height: Rectangle {
+        private property <float> ratio: flick.height / flick.content-height;
+        x: parent.width - 8px;
+        y: 12px + (-flick.content-y / flick.content-height) * (parent.height - 24px);
+        width: 4px;
+        height: max(24px, (parent.height - 24px) * self.ratio);
+        border-radius: 2px;
+        background: M3.on-surface-variant.with-alpha(0.4);
+    }
+}
+
+// One row in the counts panel.
+export component CountRow {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> compact: false;
+    callback copy();
+
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: root.label;
+            color: M3.on-surface;
+            font-size: M3.title-medium;
+            font-weight: M3.weight-medium;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: root.value;
+            color: M3.primary;
+            font-family: M3.mono-family;
+            font-size: M3.title-large;
+            font-weight: M3.weight-emphasized;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            horizontal-stretch: 0;
+        }
+        IconButton {
+            icon: @image-url("icons/copy.svg");
+            tooltip: @tr("Copy value");
+            variant: IconButtonVariant.tonal;
+            size: root.compact ? 32px : 36px;
+            icon-size: 16px;
+            clicked => { root.copy(); }
+        }
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: M3.outline-variant;
+}
+
+// Top-level item of the in-window menu bar.
+export component MenuBarItem {
+    in property <string> text;
+    in property <string> mnemonic;
+    in property <bool> show-mnemonic;
+    in property <bool> open;
+    in property <bool> focused;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked;
+
+    height: 28px;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        border-radius: root.open ? M3.corner-small : self.height / 2;
+        background: root.open ? M3.secondary-container
+            : M3.on-surface.with-alpha(touch.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : root.focused ? M3.state-focus : 0);
+        border-width: root.focused && !root.open ? 2px : 0;
+        border-color: M3.secondary;
+        animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+        animate background { duration: M3.effects-fast; }
+    }
+
+    private property <color> fg: root.open ? M3.on-secondary-container : M3.on-surface;
+
+    // Japanese: "ファイル(F)" with the key in parentheses.
+    // English: "File" with the first letter underlined (Windows style).
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        if I18n.japanese: Text {
+            text: root.text + "(";
+            color: root.fg;
+            font-size: M3.label-large;
+            font-weight: M3.weight-medium;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            label := Text {
+                text: I18n.japanese ? root.mnemonic : root.text;
+                color: root.fg;
+                font-size: M3.label-large;
+                font-weight: M3.weight-medium;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: I18n.japanese ? label.preferred-width : first-letter.preferred-width;
+                    height: 1px;
+                    background: root.show-mnemonic ? root.fg : transparent;
+                }
+            }
+        }
+        if I18n.japanese: Text {
+            text: ")";
+            color: root.fg;
+            font-size: M3.label-large;
+            font-weight: M3.weight-medium;
+            vertical-alignment: center;
+        }
+    }
+
+    // Measures the underlined first letter in English.
+    first-letter := Text {
+        visible: false;
+        text: root.mnemonic;
+        font-size: M3.label-large;
+        font-weight: M3.weight-medium;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// M3 Expressive menu container.
+export component MenuSurface inherits Rectangle {
+    min-width: 260px;
+    border-radius: M3.corner-large;
+    background: M3.surface-container;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: #00000040;
+    clip: true;
+}
+
+// One item inside a menu.
+export component MenuItem {
+    in property <string> text;
+    in property <string> shortcut;
+    in property <bool> is-toggle;
+    in property <bool> checked;
+    // Leading Material Symbols icon; toggles switch to `icon-checked` (filled) when on.
+    in property <image> icon;
+    in property <image> icon-checked: root.icon;
+    in property <bool> highlighted;
+    callback activated;
+    callback hovered;
+
+    height: 44px;
+
+    private property <bool> active: root.is-toggle && root.checked;
+
+    Rectangle {
+        x: 4px;
+        width: parent.width - 8px;
+        border-radius: M3.corner-medium;
+        background: root.active ? M3.tertiary-container : transparent;
+        animate background { duration: M3.effects-default; }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: (root.active ? M3.on-tertiary-container : M3.on-surface).with-alpha(
+                touch.pressed ? M3.state-pressed : (touch.has-hover || root.highlighted) ? M3.state-hover + 0.04 : 0);
+            animate background { duration: M3.effects-fast; }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+
+            Rectangle {
+                width: 20px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: root.active ? root.icon-checked : root.icon;
+                    width: 20px;
+                    height: 20px;
+                    colorize: root.active ? M3.on-tertiary-container : M3.on-surface-variant;
+                    animate colorize { duration: M3.effects-fast; }
+                }
+            }
+            Text {
+                text: root.text;
+                color: root.active ? M3.on-tertiary-container : M3.on-surface;
+                font-size: M3.label-large;
+                font-weight: root.active ? M3.weight-emphasized : M3.weight-medium;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            // Toggle state, right after the label.
+            if root.is-toggle: Rectangle {
+                width: 18px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/ms-check.svg");
+                    width: 18px;
+                    height: 18px;
+                    colorize: M3.on-tertiary-container;
+                    opacity: root.checked ? 1 : 0;
+                    animate opacity { duration: M3.effects-fast; }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.shortcut;
+                color: root.active ? M3.on-tertiary-container : M3.on-surface-variant;
+                font-size: M3.body-small;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+        changed has-hover => {
+            if (self.has-hover) { root.hovered(); }
+        }
+    }
+}
+
+// Window control (minimize / maximize / close) for the frameless window.
+export component WindowControlButton {
+    in property <image> icon;
+    in property <string> tooltip;
+    in property <bool> destructive: false;
+    callback clicked;
+
+    private property <bool> pressed: touch.pressed;
+    private property <bool> hot: touch.has-hover || self.pressed;
+
+    width: 28px;
+    height: 28px;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        border-radius: root.pressed ? M3.corner-small : self.height / 2;
+        background: root.destructive && root.hot
+            ? M3.error
+            : M3.on-surface.with-alpha(root.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : 0);
+        animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
+        animate background { duration: M3.effects-fast; }
+
+        Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            colorize: root.destructive && root.hot ? M3.on-error : M3.on-surface-variant;
+            animate colorize { duration: M3.effects-fast; }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            TooltipState.visible = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (!self.has-hover && TooltipState.text == root.tooltip) {
+                TooltipState.visible = false;
+            }
+        }
+    }
+
+    Timer {
+        interval: 600ms;
+        running: touch.has-hover && !TooltipState.visible;
+        triggered => {
+            TooltipState.text = root.tooltip;
+            TooltipState.x = root.absolute-position.x + root.width / 2;
+            TooltipState.y = root.absolute-position.y + root.height + 4px;
+            TooltipState.visible = true;
+        }
+    }
+}

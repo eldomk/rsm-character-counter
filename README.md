@@ -1,0 +1,97 @@
+# rsm-character-counter
+<img src="assets/icon.png" height="200"><br>
+文章作成を強力にサポートする高機能な文字数カウンターソフトウェアです。クリップボードの情報を取得し、コピーしたテキストを自動で表示・カウントする機能に特化しています。
+
+本ソフトウェアは、Electron製の [CharacterCounter](https://github.com/eldomk/CharacterCounter) を **Rust** と **[Slint](https://slint.dev)** で作り直したものです。機能やボタンの配置はそのままに、より軽量で高速に動作するようになりました。デザインは **Material 3 Expressive** に準拠したものに刷新しています。
+
+**主な機能:**
+
+- **詳細なリアルタイムカウント:** 文字数（空白・改行の有無）、行数、英単語数、バイト数（UTF-8 / UTF-16 / Shift-JIS / EUC-JP / JIS）、原稿用紙の枚数をリアルタイムで表示します。
+- **クリップボードの自動取得:** コピーしたテキストを自動で取得し、すぐにカウントします。
+- **柔軟なテキスト編集:** 外部テキストファイル（.txt）の読み込みと書き出しに対応。テキストのコピーやクリアもワンボタンで実行できます。間違えて消してしまっても、Ctrl+Z（元に戻す）と Ctrl+Y / Ctrl+Shift+Z（やり直し）で戻せます。
+- **便利な表示機能:** 「常に手前に表示」機能を使えば、他のウィンドウを操作しながらでも文字数を確認できます。
+- **コンパクトモード:** 文字数のみを表示させたいときに、画面占有を減らすコンパクトモードが使用できます。Hyprland では、ウィンドウを自動でフローティングにして小さく表示します。
+- **テーマ切り替え:** ライト・ダーク・システム設定に合わせる、の3つから選べます。
+- **日本語・英語に対応:** システムの言語が日本語なら日本語、それ以外なら英語で表示します。「ツール」メニューから手動で切り替えることもできます。
+
+ライター、開発者、学生など、文字数を正確に把握する必要があるすべての方の作業を効率化します。
+
+**Electron版からの変更点**
+- Rust + Slint で作り直し、起動の速さとメモリ使用量を改善しました。
+- テーマを Material 3 Expressive 準拠に変更しました。
+- テキストボックスの操作に「元に戻す」「やり直し」を追加しました。
+- Hyprland でのコンパクトモードと、独自のウィンドウバー（ウィンドウマネージャ側のバーを描画させない）に対応しました。
+- 設定ファイルは Electron版と共通のため、テーマなどの設定はそのまま引き継がれます。
+
+**ビルド方法**
+
+[Rust](https://www.rust-lang.org/tools/install) をインストールしたうえで、次のコマンドを実行してください。
+
+```bash
+cargo build --release
+```
+
+`target/release/rsm-character-counter` が生成されます。
+
+配布用のパッケージ（Windows のインストーラー / Linux の AppImage）は、[cargo-packager](https://github.com/crabnebula-dev/cargo-packager) で作成できます。
+
+```bash
+cargo install cargo-packager --locked
+```
+
+```bash
+cargo packager --release -f nsis
+```
+
+```bash
+cargo packager --release -f appimage
+```
+
+古いディストリビューションでも動く AppImage を作る場合は、[cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) と [Zig](https://ziglang.org) を使って glibc 2.31 向けにビルドしてから、パッケージにまとめます（Ubuntu 20.04 / Debian 11 相当以降で動作します）。
+
+```bash
+cargo install cargo-zigbuild --locked
+```
+
+```bash
+cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31
+```
+
+```bash
+NO_STRIP=true cargo packager --release --target x86_64-unknown-linux-gnu -f appimage
+```
+
+`target/packages` に出力されます。Windows のインストーラーは Windows 上で、AppImage は Linux 上でビルドしてください。
+
+Linux から Windows のインストーラーを作る場合は、[cargo-xwin](https://github.com/rust-cross/cargo-xwin)（MSVC のライブラリを取得します。使用時に Microsoft のライセンスへ同意したものとみなされます）と、Wine で動かす Windows 版 NSIS（`~/.local/share/nsis-3.09` に展開）を使います。
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+```
+
+```bash
+cargo install cargo-xwin --locked
+```
+
+```bash
+cargo xwin build --release --target x86_64-pc-windows-msvc
+```
+
+```bash
+PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64-pc-windows-msvc -f nsis
+```
+
+**注意事項**
+- Linuxで使用する場合は、クリップボードの自動取得機能を正常に動作させるために、'wl-paste' (Wayland) または 'xclip' (X11) が必要です。これらのライブラリがなくてもアプリケーションは基本的な機能を利用できますが、クリップボードの自動取得が正しく機能しない可能性があります。お使いのディストリビューションのパッケージマネージャを使用してインストールしてください。
+例(Debian/Ubuntuなど): `sudo apt install wl-clipboard` または `sudo apt install xclip`
+- Linux環境、特にWaylandセッションでは、OSの厳格なセキュリティ仕様により、'wl-paste' (Wayland)ライブラリをインストールしたとしても、クリップボードの自動取得機能が正常に動作しない場合があります。これは製品の不具合ではなく、環境に起因する制約となりますので、あらかじめご了承ください。
+- 本ソフトウェアは、業務でお使いいただくこと（商用利用）を含め、無料で自由にご利用いただけます。
+- 本ソフトウェアは **GNU Affero General Public License v3 (AGPL-3.0 license)**
+  に基づいており、このライセンスの範囲内でソースコードの改変やフォークを自由に行っていただけます。ご利用の際は、必ずライセンスの条項を遵守してください。
+- 本ソフトウェア（および、それを改変したもの）を再配布する場合は、有料・無料を問わず、AGPL-3.0 に従ってソースコードを公開し、受け取った方にも同じライセンスでの利用・再配布を認める必要があります。改変したものをネットワーク経由で利用させる場合も、その利用者にソースコードを提供する必要があります。
+- 公式版は本リポジトリの [Releases](https://github.com/eldomk/rsm-character-counter/releases) から無料で配布しています。これ以外の場所で有料で販売されているものは公式版ではありません。
+- 「文字数カウンター」の名称とアプリアイコンは、公式版を示すものです。改変版やフォークを配布する場合は、公式版と誤認されないよう、別の名称とアイコンを使用してください。
+- アイコンの一部には [Material Symbols](https://github.com/google/material-design-icons)（Apache License 2.0）と [Lucide](https://lucide.dev)（ISC License）を使用しています。
+
+紹介記事はこちら（Electron版）
+https://note.com/eldomk/n/n354603f861c7#7d6b7e80-2aec-4379-b166-e0e58805cb2e

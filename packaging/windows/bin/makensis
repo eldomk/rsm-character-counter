@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Runs the Windows build of NSIS through Wine, for `cargo packager -f nsis` on Linux
+without a native makensis. Put this folder first in PATH:
+
+    PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release \\
+        --target x86_64-pc-windows-msvc -f nsis
+
+Windows makensis reads arguments starting with "/" as options, so absolute Linux paths
+(on the command line and inside the generated .nsi script) are rewritten to Wine's Z:
+drive first.
+
+NSIS_DIR: folder with makensis.exe (default: ~/.local/share/nsis-3.09).
+NSIS_WINEPREFIX: Wine prefix to use (default: ~/.local/share/nsis-wine), kept apart
+from the user's own Wine setup.
+"""
+
+import os
+import re
+import sys
+
+HOME = os.path.expanduser("~")
+NSIS_DIR = os.environ.get("NSIS_DIR", os.path.join(HOME, ".local/share/nsis-3.09"))
+
+
+def is_linux_path(value: str) -> bool:
+    # "/oname=x" or "/SOLID" are NSIS options; real paths start with an existing folder.
+    if not value.startswith("/") or value.startswith("//"):
+        return False
+    first = value[1:].split("/", 1)[0]
+    return bool(first) and os.path.isdir("/" + first)
+
+
+def to_wine(path: str) -> str:
+    return "Z:" + path.replace("/", "\\")
+
+
+def convert_script(path: str) -> str:
+    # cargo-packager writes UTF-16 LE with a BOM; keep whatever encoding the file has.
+    with open(path, "rb") as f:
+        raw = f.read()
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    text = raw.decode(encoding)
+    text = re.sub(
+        r'"(/[^"\n]*)"',
+        lambda m: f'"{to_wine(m.group(1))}"' if is_linux_path(m.group(1)) else m.group(0),
+        text,
+    )
+    out = path[: -len(".nsi")] + ".wine.nsi" if path.endswith(".nsi") else path + ".wine"
+    with open(out, "w", encoding=encoding) as f:
+        f.write(text)
+    return out
+
+
+def main() -> None:
+    args = []
+    for arg in sys.argv[1:]:
+        if is_linux_path(arg) and os.path.isfile(arg) and arg.endswith(".nsi"):
+            arg = to_wine(convert_script(arg))
+        elif is_linux_path(arg):
+            arg = to_wine(arg)
+        args.append(arg)
+    env = dict(os.environ)
+    env.setdefault("WINEPREFIX", os.environ.get("NSIS_WINEPREFIX", os.path.join(HOME, ".local/share/nsis-wine")))
+    env.setdefault("WINEDEBUG", "-all")
+    # Keep Wine from adding menu entries, desktop shortcuts and file associations
+    # to the Linux desktop.
+    env.setdefault("WINEDLLOVERRIDES", "winemenubuilder.exe=d")
+    os.execvpe("wine", ["wine", os.path.join(NSIS_DIR, "makensis.exe"), *args], env)
+
+
+if __name__ == "__main__":
+    main()

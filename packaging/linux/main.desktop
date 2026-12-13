@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RSM Character Counter
+Name[ja]=RSM文字数カウンター
+Comment=A simple tool to count characters copied to the clipboard
+Comment[ja]=クリップボードのテキストを自動でカウントする文字数カウンター
+Categories={{categories}}
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+StartupWMClass=com.eldomk.CharacterCounter
