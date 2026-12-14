@@ -4321,7 +4321,7 @@ dependencies = [
 
 [[package]]
 name = "rsm-character-counter"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "arboard",
  "cargo-packager-updater",
