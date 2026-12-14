@@ -455,6 +455,45 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // ---- Window corners: rounded unless turned off in the Tool menu -----------------
+    {
+        ui.set_rounded_corners(settings.rounded_corners);
+        // Hyprland rounds every window itself, so the app draws square corners there and
+        // only asks Hyprland to stop rounding when the option is off.
+        #[cfg(unix)]
+        let hypr = hyprland::Hyprland::detect();
+        #[cfg(unix)]
+        let apply_to_wm = move |rounded: bool| {
+            let Some(hypr) = hypr.clone() else { return };
+            std::thread::spawn(move || {
+                // The window may not be mapped yet right after startup.
+                for _ in 0..20 {
+                    if let Some(info) = hypr.main_window() {
+                        hypr.set_rounding(&info.address, rounded);
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+        };
+        #[cfg(unix)]
+        {
+            ui.set_wm_rounds_corners(hyprland::Hyprland::detect().is_some());
+            if !settings.rounded_corners {
+                apply_to_wm(false);
+            }
+        }
+        let app = app.clone();
+        ui.on_rounded_corners_changed(move |rounded| {
+            #[cfg(unix)]
+            apply_to_wm(rounded);
+            let mut settings = app.settings.borrow_mut();
+            if settings.rounded_corners != rounded {
+                settings.rounded_corners = rounded;
+                settings.save();
+            }
+        });
+    }
     ui.set_counts(to_ui_counts(counter::count("")));
 
     // ---- Text & counting ----------------------------------------------------

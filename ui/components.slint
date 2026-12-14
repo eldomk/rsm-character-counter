@@ -72,9 +72,10 @@ export component IconButton {
         return root.size / 2;
     }
 
-    width: root.pressed ? root.size * 1.2 : root.size;
+    // Fixed size: pressing only morphs the shape (corner radius), so neighbouring
+    // buttons never shift sideways.
+    width: root.size;
     height: root.size;
-    animate width { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
 
     container := Rectangle {
         border-radius: root.radius;

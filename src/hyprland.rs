@@ -27,6 +27,7 @@ pub struct WindowInfo {
     pub maximized: bool,
 }
 
+#[derive(Clone)]
 pub struct Hyprland {
     socket: PathBuf,
 }
@@ -128,6 +129,16 @@ impl Hyprland {
             "fullscreenstate {} -1",
             if maximized { 1 } else { 0 }
         ))
+    }
+
+    /// Turns Hyprland's corner rounding off for the window, or back to the user's config.
+    pub fn set_rounding(&self, address: &str, rounded: bool) -> bool {
+        let value = if rounded { "unset" } else { "0" };
+        self.dispatch(&format!(
+            "hl.dsp.window.set_prop({{ window = \"address:{address}\", prop = \"rounding\", value = \"{value}\" }})"
+        )) || self
+            .request(&format!("/setprop address:{address} rounding {value}"))
+            .is_some_and(|reply| reply.trim() == "ok")
     }
 
     pub fn center(&self, address: &str) -> bool {

@@ -28,15 +28,33 @@ pub enum Language {
     English,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     #[serde(default)]
     pub theme: Theme,
     #[serde(default)]
     pub language: Language,
+    /// Rounded window corners (Tool menu); square while maximized.
+    #[serde(default = "default_true")]
+    pub rounded_corners: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_clipboard_warning: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: Theme::default(),
+            language: Language::default(),
+            rounded_corners: true,
+            hide_clipboard_warning: false,
+        }
+    }
 }
 
 fn settings_path() -> Option<PathBuf> {
