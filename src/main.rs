@@ -758,7 +758,11 @@ fn main() -> Result<(), slint::PlatformError> {
         // Windows: the corners are left to the system (Windows 11 rounds them, Windows 10
         // keeps them square). A transparent window would show black corners there.
         #[cfg(windows)]
-        ui.set_wm_rounds_corners(true);
+        {
+            ui.set_wm_rounds_corners(true);
+            // Windows 10 cannot round them: the option is greyed out there.
+            ui.set_corners_unsupported(!window_frame::windows_rounds_corners());
+        }
         let app = app.clone();
         ui.on_rounded_corners_changed(move |rounded| {
             #[cfg(unix)]

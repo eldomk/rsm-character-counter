@@ -55,6 +55,37 @@ pub fn desktop_buttons() -> WindowButtons {
     WindowButtons::default()
 }
 
+/// Windows: whether the system can round the window's corners, i.e. Windows 11
+/// (build 22000 and later). `RtlGetVersion` gives the real version, unlike
+/// `GetVersionEx`, which depends on the executable's manifest.
+#[cfg(windows)]
+pub fn windows_rounds_corners() -> bool {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform_id: u32,
+        service_pack: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW {
+        size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform_id: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: `info` is a valid OSVERSIONINFOW with its size set, as the call requires.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    status == 0 && (info.major > 10 || (info.major == 10 && info.build >= 22000))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

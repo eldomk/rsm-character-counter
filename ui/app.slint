@@ -262,7 +262,7 @@ export component MainWindow inherits Window {
             // Positions below the corner option move up one on macOS, where it is hidden.
             let item = root.platform-macos && index >= 5 ? index + 1 : index;
             if (item == 4) { root.compact = !root.compact; }
-            if (item == 5) { root.rounded-corners = !root.rounded-corners; }
+            if (item == 5 && !root.corners-unsupported) { root.rounded-corners = !root.rounded-corners; }
             if (item == 6) { root.cycle-theme(); }
             if (item == 7) { root.cycle-language(); }
         } else if (menu == 2) {
@@ -319,6 +319,8 @@ export component MainWindow inherits Window {
     callback minimize();
     // The window manager rounds windows itself (Hyprland, Windows 11): only tell it to stop.
     in property <bool> wm-rounds-corners: false;
+    // The system cannot round windows (Windows 10): the option is greyed out.
+    in property <bool> corners-unsupported: false;
     private property <bool> draw-rounded-corners: root.rounded-corners && !root.platform-macos
         && !root.wm-rounds-corners && !root.is-maximized;
     private property <length> window-corner-radius: root.draw-rounded-corners ? M3.corner-medium : 0;
@@ -841,7 +843,7 @@ export component MainWindow inherits Window {
                     DropdownItem { text: @tr("Auto-fetch clipboard"); icon: @image-url("icons/ms-content-paste-go.svg"); shortcut: "Ctrl+Shift+B"; is-toggle: true; checked: root.auto-clipboard; highlighted: root.selected-index == 2; activated => { root.activate(1, 2); } hovered => { root.selected-index = 2; } }
                     DropdownItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; enabled: !root.pin-unsupported; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
                     DropdownItem { text: @tr("Compact mode"); icon: @image-url("icons/ms-close-fullscreen.svg"); shortcut: "Ctrl+Shift+M"; is-toggle: true; checked: root.compact; highlighted: root.selected-index == 4; activated => { root.activate(1, 4); } hovered => { root.selected-index = 4; } }
-                    if !root.platform-macos: DropdownItem { text: @tr("Round window corners"); icon: @image-url("icons/ms-rounded-corner.svg"); is-toggle: true; checked: root.rounded-corners; highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
+                    if !root.platform-macos: DropdownItem { text: @tr("Round window corners"); icon: @image-url("icons/ms-rounded-corner.svg"); is-toggle: true; checked: root.rounded-corners && !root.corners-unsupported; enabled: !root.corners-unsupported; highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
                     DropdownItem { text: root.theme-label(); icon: root.menu-theme-icon(); highlighted: root.selected-index == root.tool-theme-index; activated => { root.activate(1, root.tool-theme-index); } hovered => { root.selected-index = root.tool-theme-index; } }
                     DropdownItem { text: root.language-label(); icon: @image-url("icons/ms-translate.svg"); highlighted: root.selected-index == root.tool-theme-index + 1; activated => { root.activate(1, root.tool-theme-index + 1); } hovered => { root.selected-index = root.tool-theme-index + 1; } }
                 }
