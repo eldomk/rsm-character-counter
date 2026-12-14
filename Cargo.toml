@@ -21,10 +21,14 @@ serde_json = "1"
 dirs = "7"
 webbrowser = "1.2"
 ureq = { version = "3.6", features = ["json"] }
+# Auto-update: downloads the signed installer / AppImage named in a release's latest.json.
+cargo-packager-updater = "0.2.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # KDE Plasma: ask KWin over D-Bus to keep the window above others (Wayland).
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+# Restart after an AppImage update: keep this AppImage's open files from the new copy.
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # Clipboard sequence number, to see changes without opening the clipboard.

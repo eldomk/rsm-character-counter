@@ -50,6 +50,10 @@ export component MainWindow inherits Window {
     in property <bool> show-maximize-button: true;
     in property <bool> show-close-button: true;
     callback close-window();
+    // An update the user put off ("Later"): a button next to the window controls installs it.
+    in property <bool> update-pending: false;
+    in property <string> update-tooltip;
+    callback update-now();
     callback show-window-menu(length, length);
     // Maximize requested while in compact mode: compact mode ends, then the window maximizes.
     callback maximize-from-compact();
@@ -121,6 +125,9 @@ export component MainWindow inherits Window {
     in-out property <bool> dialog-checkbox-checked;
     in property <string> dialog-confirm-text: "OK";
     in property <string> dialog-dismiss-text;
+    // Download progress dialog: no buttons, a progress bar (0..1) instead.
+    in property <bool> dialog-busy;
+    in property <float> dialog-progress;
 
     // ---- Callbacks to Rust ------------------------------------------------
     callback text-changed(string);
@@ -430,6 +437,9 @@ export component MainWindow inherits Window {
 
             capture-key-pressed(event) => {
                 if (root.dialog-visible) {
+                    if (root.dialog-busy) {
+                        return EventResult.accept;
+                    }
                     if (event.text == Key.Escape) {
                         if (root.dialog-dismiss-text != "") {
                             root.dialog-dismiss();
@@ -720,6 +730,17 @@ export component MainWindow inherits Window {
                     // Space between the menus and the window controls (part of the move area).
                     Rectangle { horizontal-stretch: 1; }
 
+                    if root.update-pending: HorizontalLayout {
+                        horizontal-stretch: 0;
+                        padding-right: root.platform-macos ? 0 : 8px;
+                        WindowControlButton {
+                            icon: @image-url("icons/ms-download.svg");
+                            tooltip: root.update-tooltip;
+                            warning: true;
+                            clicked => { root.update-now(); }
+                        }
+                    }
+
                     if !root.platform-macos: HorizontalLayout {
                         horizontal-stretch: 0;
                         spacing: 4px;
@@ -895,7 +916,21 @@ export component MainWindow inherits Window {
                             text: root.dialog-checkbox-text;
                             checked <=> root.dialog-checkbox-checked;
                         }
-                        HorizontalLayout {
+                        // M3 linear progress indicator.
+                        if root.dialog-busy: Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: M3.secondary-container;
+
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * clamp(root.dialog-progress, 0, 1);
+                                border-radius: 2px;
+                                background: M3.primary;
+                                animate width { duration: M3.effects-default; }
+                            }
+                        }
+                        if !root.dialog-busy: HorizontalLayout {
                             alignment: end;
                             spacing: 8px;
                             if root.dialog-dismiss-text != "": TextButton {

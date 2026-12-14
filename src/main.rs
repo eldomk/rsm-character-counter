@@ -75,7 +75,19 @@ enum DialogAction {
     // Only the Linux clipboard-tools warning offers this.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     HideClipboardWarning,
-    OpenUrl(String),
+    /// New version available: installed or its page opened when confirmed, kept for the
+    /// menu-bar update button when put off.
+    Update(PendingUpdate),
+}
+
+/// A newer version the user has not taken yet.
+#[derive(Clone)]
+struct PendingUpdate {
+    version: String,
+    /// Download page, when this copy cannot install it itself.
+    url: String,
+    /// Set when this copy can download and install it.
+    update: Option<Box<cargo_packager_updater::Update>>,
 }
 
 struct DialogSpec {
@@ -85,6 +97,8 @@ struct DialogSpec {
     confirm: String,
     dismiss: Option<String>,
     action: DialogAction,
+    /// Download progress dialog: no buttons, closed by the app.
+    progress: bool,
 }
 
 impl DialogSpec {
@@ -96,6 +110,7 @@ impl DialogSpec {
             confirm: "OK".into(),
             dismiss: None,
             action: DialogAction::None,
+            progress: false,
         }
     }
 }
@@ -112,6 +127,8 @@ struct App {
     history: RefCell<history::History>,
     /// Bumped to ask the text box to move its cursor.
     cursor_serial: Cell<i32>,
+    /// Update put off with "Later", behind the menu-bar update button.
+    pending_update: RefCell<Option<PendingUpdate>>,
 }
 
 impl App {
@@ -152,11 +169,21 @@ impl App {
         ui.set_dialog_checkbox_checked(false);
         ui.set_dialog_confirm_text(spec.confirm.as_str().into());
         ui.set_dialog_dismiss_text(spec.dismiss.as_deref().unwrap_or_default().into());
+        ui.set_dialog_busy(spec.progress);
         ui.set_dialog_visible(true);
     }
 
     fn close_dialog(&self, confirmed: bool) {
         let ui = self.ui();
+        // The progress dialog is only closed by the update itself.
+        if self
+            .dialogs
+            .borrow()
+            .front()
+            .is_some_and(|spec| spec.progress)
+        {
+            return;
+        }
         let Some(spec) = self.dialogs.borrow_mut().pop_front() else {
             ui.set_dialog_visible(false);
             return;
@@ -169,11 +196,158 @@ impl App {
                     settings.save();
                 }
             }
-            DialogAction::OpenUrl(url) if confirmed => open_url(&url),
+            DialogAction::Update(pending) => {
+                ui.set_dialog_visible(false);
+                if confirmed {
+                    self.take_update(pending);
+                } else {
+                    self.set_pending_update(Some(pending));
+                }
+                self.show_next_dialog();
+                return;
+            }
             _ => {}
         }
         ui.set_dialog_visible(false);
         self.show_next_dialog();
+    }
+
+    /// Shows (or hides) the menu-bar update button for an update put off.
+    fn set_pending_update(&self, pending: Option<PendingUpdate>) {
+        let ui = self.ui();
+        ui.set_update_pending(pending.is_some());
+        if let Some(pending) = &pending {
+            let version = &pending.version;
+            ui.set_update_tooltip(
+                if i18n::is_japanese() {
+                    format!("バージョン {version} に更新")
+                } else {
+                    format!("Update to version {version}")
+                }
+                .into(),
+            );
+        }
+        *self.pending_update.borrow_mut() = pending;
+    }
+
+    /// Installs the update, or opens its download page when this copy cannot.
+    fn take_update(&self, pending: PendingUpdate) {
+        match pending.update.clone() {
+            Some(update) => {
+                self.set_pending_update(None);
+                self.start_update(*update, pending);
+            }
+            // The button stays: the update is only done once the new version is installed.
+            None => {
+                open_url(&pending.url);
+                self.set_pending_update(Some(pending));
+            }
+        }
+    }
+
+    /// Downloads the update (showing its progress), checks its signature and installs it.
+    /// Windows: the installer is started and this process exits; the installer starts the
+    /// new version when done. Linux: the AppImage file is swapped and the app restarted.
+    fn start_update(&self, update: cargo_packager_updater::Update, pending: PendingUpdate) {
+        let ui = self.ui();
+        // In front of any other queued dialog, so nothing covers it.
+        self.dialogs.borrow_mut().push_front(DialogSpec {
+            title: tr(
+                "アップデートをダウンロードしています",
+                "Downloading the update",
+            )
+            .into(),
+            message: if i18n::is_japanese() {
+                format!("バージョン {} をダウンロードしています。", update.version)
+            } else {
+                format!("Downloading version {}.", update.version)
+            },
+            checkbox: None,
+            confirm: String::new(),
+            dismiss: None,
+            action: DialogAction::None,
+            progress: true,
+        });
+        ui.set_dialog_progress(0.0);
+        self.show_next_dialog();
+
+        let weak = self.ui.clone();
+        std::thread::spawn(move || {
+            let received = Cell::new(0u64);
+            let shown_percent = Cell::new(0u64);
+            let finished = {
+                let weak = weak.clone();
+                let version = update.version.clone();
+                move || {
+                    let _ = weak.upgrade_in_event_loop(move |ui| {
+                        ui.set_dialog_title(
+                            tr(
+                                "アップデートをインストールしています",
+                                "Installing the update",
+                            )
+                            .into(),
+                        );
+                        ui.set_dialog_message(
+                            if i18n::is_japanese() {
+                                format!("バージョン {version} をインストールしています。")
+                            } else {
+                                format!("Installing version {version}.")
+                            }
+                            .into(),
+                        );
+                        ui.set_dialog_progress(1.0);
+                    });
+                }
+            };
+            let downloaded = update.download_extended(
+                |chunk, total| {
+                    received.set(received.get() + chunk as u64);
+                    let Some(total) = total.filter(|&total| total > 0) else {
+                        return;
+                    };
+                    let percent = (received.get() * 100 / total).min(100);
+                    if percent != shown_percent.replace(percent) {
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            ui.set_dialog_progress(percent as f32 / 100.0);
+                        });
+                    }
+                },
+                finished,
+            );
+            // The signature was checked by the download; an update that fails it is an error.
+            let result = downloaded.and_then(|bytes| update.install(bytes));
+            let _ = weak.upgrade_in_event_loop(move |_| {
+                APP.with(|cell| {
+                    let Some(app) = cell.borrow().clone() else {
+                        return;
+                    };
+                    match result {
+                        Ok(()) => {
+                            // Only reached on Linux: Windows exits in `install`.
+                            RESTART_AFTER_UPDATE.set(true);
+                            let _ = slint::quit_event_loop();
+                        }
+                        Err(e) => {
+                            // Close the progress dialog, then report. The update can be
+                            // tried again from the menu-bar button.
+                            app.dialogs.borrow_mut().pop_front();
+                            app.ui().set_dialog_visible(false);
+                            app.set_pending_update(Some(pending));
+                            app.push_dialog(DialogSpec::info(
+                                tr("更新エラー", "Update error"),
+                                format!(
+                                    "{}{e}",
+                                    tr(
+                                        "アップデートをインストールできませんでした: ",
+                                        "Failed to install the update: "
+                                    )
+                                ),
+                            ));
+                        }
+                    }
+                });
+            });
+        });
     }
 
     /// Replaces the text from app code (clear, file, clipboard) as one undo step.
@@ -340,24 +514,45 @@ fn spawn_update_check(app: &Rc<App>, manual: bool) {
                     return;
                 };
                 match result {
-                    Ok(update::UpdateStatus::Available(release)) => app.push_dialog(DialogSpec {
-                        title: tr("アップデートがあります", "Update available").into(),
-                        message: if i18n::is_japanese() {
-                            format!(
-                                "バージョン {} が利用可能です。ダウンロードページを開きますか？",
-                                release.version
-                            )
-                        } else {
-                            format!(
-                                "Version {} is available. Open the download page?",
-                                release.version
-                            )
-                        },
-                        checkbox: None,
-                        confirm: tr("ダウンロードページを開く", "Open download page").into(),
-                        dismiss: Some(tr("後で", "Later").into()),
-                        action: DialogAction::OpenUrl(release.url),
-                    }),
+                    Ok(update::UpdateStatus::Available(release)) => {
+                        let version = release.version.clone();
+                        let installable = release.update.is_some();
+                        let pending = PendingUpdate {
+                            version: release.version,
+                            url: release.url,
+                            update: release.update,
+                        };
+                        let ja = i18n::is_japanese();
+                        app.push_dialog(DialogSpec {
+                            title: tr("アップデートがあります", "Update available").into(),
+                            message: match (installable, ja) {
+                                (true, true) => format!(
+                                    "バージョン {version} が利用可能です。今すぐ更新しますか？\n\n\
+                                     ダウンロードしてインストールした後、アプリを再起動します。"
+                                ),
+                                (true, false) => format!(
+                                    "Version {version} is available. Update now?\n\n\
+                                     The app restarts after downloading and installing it."
+                                ),
+                                (false, true) => format!(
+                                    "バージョン {version} が利用可能です。ダウンロードページを開きますか？"
+                                ),
+                                (false, false) => format!(
+                                    "Version {version} is available. Open the download page?"
+                                ),
+                            },
+                            checkbox: None,
+                            confirm: if installable {
+                                tr("今すぐ更新", "Update now")
+                            } else {
+                                tr("ダウンロードページを開く", "Open download page")
+                            }
+                            .into(),
+                            dismiss: Some(tr("後で", "Later").into()),
+                            action: DialogAction::Update(pending),
+                            progress: false,
+                        });
+                    }
                     Ok(update::UpdateStatus::UpToDate) if manual => {
                         app.push_dialog(DialogSpec::info(
                             tr("更新の確認", "Check for updates"),
@@ -386,6 +581,8 @@ fn spawn_update_check(app: &Rc<App>, manual: bool) {
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    /// Set once an update was installed (Linux): start the new version on the way out.
+    static RESTART_AFTER_UPDATE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -427,6 +624,7 @@ fn main() -> Result<(), slint::PlatformError> {
         last_clipboard: Arc::new(Mutex::new(String::new())),
         history: RefCell::new(history::History::default()),
         cursor_serial: Cell::new(0),
+        pending_update: RefCell::new(None),
     });
     APP.with(|cell| *cell.borrow_mut() = Some(app.clone()));
 
@@ -659,6 +857,15 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let app = app.clone();
         ui.on_check_updates(move || spawn_update_check(&app, true));
+    }
+    {
+        let app = app.clone();
+        ui.on_update_now(move || {
+            let pending = app.pending_update.borrow().clone();
+            if let Some(pending) = pending {
+                app.take_update(pending);
+            }
+        });
     }
 
     // ---- Dialog ----------------------------------------------------------------------
@@ -1081,6 +1288,7 @@ fn main() -> Result<(), slint::PlatformError> {
             confirm: "OK".into(),
             dismiss: None,
             action: DialogAction::HideClipboardWarning,
+            progress: false,
         });
     }
     spawn_update_check(&app, false);
@@ -1090,15 +1298,78 @@ fn main() -> Result<(), slint::PlatformError> {
     // Tear down windows before thread-locals go away.
     app.manual.borrow_mut().take();
     APP.with(|cell| cell.borrow_mut().take());
+
+    if RESTART_AFTER_UPDATE.get() {
+        restart_appimage();
+    }
     Ok(())
 }
 
-/// Compact-mode window height: fits the content (taller with the detailed counts open),
-/// never below the compact minimum.
+/// Starts the AppImage again: it now holds the new version (the updater only installs
+/// AppImages). The new copy must not keep anything of this one's mount, which would
+/// otherwise stay mounted (and its runtime running) as long as the new version runs.
+fn restart_appimage() {
+    let Some(appimage) = std::env::var_os("APPIMAGE") else {
+        return;
+    };
+    let mut command = std::process::Command::new(&appimage);
+    // AppRun works from inside the mount: start from where the app was started instead.
+    if let Some(dir) = std::env::var_os("OWD")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .or_else(dirs::home_dir)
+    {
+        command.current_dir(dir);
+    }
+    // Drop the search paths AppRun added into the mount (PATH, LD_LIBRARY_PATH, ...);
+    // the new runtime adds its own.
+    if let Some(appdir) = std::env::var("APPDIR").ok().filter(|dir| !dir.is_empty()) {
+        for (key, value) in std::env::vars() {
+            if !value.contains(&appdir) {
+                continue;
+            }
+            let kept: Vec<&str> = value
+                .split(':')
+                .filter(|path| !path.is_empty() && !path.starts_with(&appdir))
+                .collect();
+            if kept.is_empty() {
+                command.env_remove(&key);
+            } else {
+                command.env(&key, kept.join(":"));
+            }
+        }
+    }
+    // Set again by the new runtime.
+    for key in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
+        command.env_remove(key);
+    }
+    // The AppImage runtime hands the app files that keep its mount alive (the mount
+    // directory, a pipe) without close-on-exec: don't pass them on to the new copy.
+    #[cfg(target_os = "linux")]
+    if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+        let fds: Vec<i32> = entries
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .filter(|&fd| fd > 2)
+            .collect();
+        for fd in fds {
+            // SAFETY: only sets a flag on a descriptor; one that is not open (the
+            // directory listing's own) just makes the call fail.
+            unsafe {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+        }
+    }
+    if let Err(e) = command.spawn() {
+        eprintln!("Failed to restart {}: {e}", appimage.to_string_lossy());
+    }
+}
+
 /// The compact height last applied to the window.
 static SHOWN_COMPACT_HEIGHT: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(COMPACT_SIZE.1 as u32);
 
+/// Compact-mode window height: fits the content (taller with the detailed counts open),
+/// never below the compact minimum.
 fn compact_height(ui: &MainWindow) -> f32 {
     ui.get_compact_fit_height().ceil().max(COMPACT_SIZE.1)
 }

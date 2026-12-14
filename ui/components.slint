@@ -557,6 +557,8 @@ export component WindowControlButton {
     in property <image> icon;
     in property <string> tooltip;
     in property <bool> destructive: false;
+    // Filled in the warning color (pending update).
+    in property <bool> warning: false;
     callback clicked;
 
     private property <bool> pressed: touch.pressed;
@@ -568,7 +570,9 @@ export component WindowControlButton {
 
     Rectangle {
         border-radius: root.pressed ? M3.corner-small : self.height / 2;
-        background: root.destructive && root.hot
+        background: root.warning
+            ? M3.warning.mix(M3.on-warning, root.pressed ? 1 - M3.state-pressed : touch.has-hover ? 1 - M3.state-hover : 1)
+            : root.destructive && root.hot
             ? M3.error
             : M3.on-surface.with-alpha(root.pressed ? M3.state-pressed : touch.has-hover ? M3.state-hover : 0);
         animate border-radius { duration: M3.spatial-fast; easing: M3.ease-spatial-fast; }
@@ -578,7 +582,7 @@ export component WindowControlButton {
             source: root.icon;
             width: 16px;
             height: 16px;
-            colorize: root.destructive && root.hot ? M3.on-error : M3.on-surface-variant;
+            colorize: root.warning ? M3.on-warning : root.destructive && root.hot ? M3.on-error : M3.on-surface-variant;
             animate colorize { duration: M3.effects-fast; }
         }
     }

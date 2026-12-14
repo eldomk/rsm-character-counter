@@ -2,16 +2,32 @@
 // Copyright (C) 2025 eldomk
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Update check against GitHub releases.
+//! Update check against GitHub releases, and auto-update through cargo-packager-updater.
+//!
+//! The newest release (prereleases included) is found through the GitHub API. Its
+//! `latest.json` (made by `packaging/make-latest-json.sh`) names the installer / AppImage
+//! and its signature, checked against the public key in `packaging/updater.pub`.
+
+use cargo_packager_updater::{Config, Update, UpdaterBuilder, semver::Version};
+use std::time::Duration;
 
 /// All releases, newest first. `/releases/latest` is not used: it skips prereleases.
 const RELEASES_API: &str =
     "https://api.github.com/repos/eldomk/rsm-character-counter/releases?per_page=30";
 const RELEASES_PAGE: &str = "https://github.com/eldomk/rsm-character-counter/releases";
+/// Update manifest of one release; `{tag}` is its tag. `/releases/latest/download/` is
+/// not used: like `/releases/latest`, it skips prereleases.
+const MANIFEST_URL: &str =
+    "https://github.com/eldomk/rsm-character-counter/releases/download/{tag}/latest.json";
+/// Public key (minisign, from `cargo packager signer generate`) the updates are signed
+/// with. Empty: no auto-update, only the download page is offered.
+const UPDATER_PUBKEY: &str = include_str!("../packaging/updater.pub");
 
 pub struct Release {
     pub version: String,
     pub url: String,
+    /// Set when this release can be downloaded and installed from the app.
+    pub update: Option<Box<Update>>,
 }
 
 pub enum UpdateStatus {
@@ -88,9 +104,51 @@ pub fn check() -> Result<UpdateStatus, String> {
             Ok(UpdateStatus::Available(Release {
                 version: tag.trim_start_matches(['v', 'V']).to_string(),
                 url: url.to_string(),
+                update: installable_update(tag).map(Box::new),
             }))
         }
         _ => Ok(UpdateStatus::UpToDate),
+    }
+}
+
+/// Whether this copy can replace itself: the Windows installer can always be run again,
+/// on Linux only an AppImage can be swapped (not a build run from elsewhere).
+fn can_self_update() -> bool {
+    if cfg!(windows) {
+        true
+    } else if cfg!(target_os = "linux") {
+        std::env::var_os("APPIMAGE").is_some()
+    } else {
+        false
+    }
+}
+
+/// The update described by the `latest.json` of release `tag`, if this copy can install
+/// it. Any failure only means falling back to the download page.
+fn installable_update(tag: &str) -> Option<Update> {
+    let pubkey = UPDATER_PUBKEY.trim();
+    if pubkey.is_empty() || !can_self_update() {
+        return None;
+    }
+    let endpoint = MANIFEST_URL.replace("{tag}", tag).parse().ok()?;
+    let config = Config {
+        endpoints: vec![endpoint],
+        pubkey: pubkey.to_string(),
+        // Passive (the default): the installer shows only its progress bar, then starts
+        // the app again.
+        windows: None,
+    };
+    let current = Version::parse(env!("CARGO_PKG_VERSION")).ok()?;
+    let checked = UpdaterBuilder::new(current, config)
+        .timeout(Duration::from_secs(60))
+        .build()
+        .and_then(|updater| updater.check());
+    match checked {
+        Ok(update) => update,
+        Err(e) => {
+            eprintln!("Auto-update not available for {tag}: {e}");
+            None
+        }
     }
 }
 
