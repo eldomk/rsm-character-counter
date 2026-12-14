@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+  <!-- Background of the .dmg window (640x400). The app icon sits at (170, 190) and
+       the Applications link at (470, 190), as laid out by make-dmg.sh. Rendered to
+       dmg-background.png (1x) and dmg-background@2x.png. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f7fc"/>
+      <stop offset="1" stop-color="#e9e9f5"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <!-- Arrow from the app to Applications -->
+  <g fill="none" stroke="#4c51bf" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M262 190 H 372"/>
+    <path d="M350 166 L 376 190 L 350 214"/>
+  </g>
+  <g font-family="Noto Sans CJK JP, Hiragino Sans, sans-serif" text-anchor="middle">
+    <text x="320" y="330" font-size="15" font-weight="500" fill="#1b1b21">アプリケーションフォルダにドラッグしてインストール</text>
+    <text x="320" y="354" font-size="13" fill="#5d5e70">Drag to the Applications folder to install</text>
+  </g>
+</svg>

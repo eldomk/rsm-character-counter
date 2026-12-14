@@ -61,7 +61,7 @@ cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31
 NO_STRIP=true cargo packager --release --target x86_64-unknown-linux-gnu -f appimage
 ```
 
-macOS 用のディスクイメージ（.dmg、中身は .app）は、Mac 上で次のスクリプトで作成します。.app を作り、アドホック署名（Apple Developer ID を使わない署名）を付けてから .dmg にまとめます。メニューバーなどに表示されるアプリ名は、.app にしたときに言語に合わせて「RSM文字数カウンター」/「RSM Character Counter」になります（`cargo run` で起動したときは実行ファイル名で表示されます）。
+macOS 用のディスクイメージ（.dmg、中身は .app）は、Mac 上で次のスクリプトで作成します。.app を作り、アドホック署名（Apple Developer ID を使わない署名）を付けてから、「アプリケーション」フォルダへドラッグする案内の付いた .dmg にまとめます。ウィンドウの配置に Finder を使うため、初回は「ターミナルが Finder を制御しようとしています」と確認が出るので、許可してください。メニューバーなどに表示されるアプリ名は、.app にしたときに言語に合わせて「RSM文字数カウンター」/「RSM Character Counter」になります（`cargo run` で起動したときは実行ファイル名で表示されます）。
 
 ```bash
 sh packaging/macos/make-dmg.sh

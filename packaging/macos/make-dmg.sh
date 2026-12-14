@@ -7,12 +7,20 @@
 # cargo-packager's own signing is not used: it always asks codesign for a secure
 # timestamp, which an ad-hoc signature cannot have.
 #
+# The disk image opens on a window with the app, a link to /Applications and an arrow
+# between them (dmg-background.svg), and the mounted disk has the app's icon. The
+# window is laid out through Finder: the first run asks to let Terminal control Finder.
+#
 # Run on a Mac: sh packaging/macos/make-dmg.sh
 set -eu
 
 cd "$(dirname "$0")/../.."
+here=packaging/macos
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 out=target/packages
+volume="RSM Character Counter"
+# Named after CFBundleName, so that Finder shows the translated name (Info.plist).
+app_name="RSM Character Counter.app"
 
 cargo packager --release -f app
 app=$out/rsm-character-counter.app
@@ -20,12 +28,65 @@ app=$out/rsm-character-counter.app
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 
-# Disk image with the app and a link to /Applications to drag it onto.
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-ditto "$app" "$stage/$(basename "$app")"
+work=$(mktemp -d)
+mount=""
+cleanup() {
+    if [ -n "$mount" ]; then hdiutil detach "$mount" -quiet -force || true; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+# Contents of the disk.
+stage=$work/stage
+mkdir -p "$stage/.background"
+ditto "$app" "$stage/$app_name"
 ln -s /Applications "$stage/Applications"
+# Retina background: both sizes in one TIFF.
+tiffutil -cathidpicheck "$here/dmg-background.png" "$here/dmg-background@2x.png" \
+    -out "$stage/.background/background.tiff"
+cp assets/icon.icns "$stage/.VolumeIcon.icns"
+
+# Writable image to lay out, then compressed.
+rw=$work/rw.dmg
+# Room to spare for what Finder writes while laying it out.
+size=$(( $(du -sm "$stage" | cut -f1) + 20 ))
+hdiutil create -volname "$volume" -srcfolder "$stage" -fs HFS+ -format UDRW -size "${size}m" -ov "$rw"
+mount=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen | grep -o '/Volumes/.*' | tail -n 1)
+[ -d "$mount" ] || { echo "Could not mount $rw" >&2; exit 1; }
+
+# The disk's custom icon (.VolumeIcon.icns): the "has custom icon" Finder flag.
+xattr -wx com.apple.FinderInfo \
+    0000000000000000040000000000000000000000000000000000000000000000 "$mount"
+
+osascript <<OSA
+tell application "Finder"
+    tell disk "$(basename "$mount")"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 120, 840, 548}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 128
+        set text size of viewOptions to 13
+        set background picture of viewOptions to file ".background:background.tiff"
+        set position of item "$app_name" of container window to {170, 190}
+        set position of item "Applications" of container window to {470, 190}
+        close
+        open
+        update without registering applications
+        delay 2
+        close
+    end tell
+end tell
+OSA
+
+sync
+hdiutil detach "$mount" -quiet
+mount=""
+
 dmg=$out/rsm-character-counter_${version}_$(uname -m).dmg
 rm -f "$dmg"
-hdiutil create -volname "RSM Character Counter" -srcfolder "$stage" -format UDZO "$dmg"
+hdiutil convert "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"
 echo "Wrote $dmg"

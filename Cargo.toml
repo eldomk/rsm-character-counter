@@ -61,7 +61,8 @@ category = "Utility"
 license-file = "LICENSE"
 before-packaging-command = "cargo build --release"
 out-dir = "target/packages"
-icons = ["assets/icon.png", "assets/icon.ico"]
+# The .icns is used as is for the macOS .app (a rounded square, see assets/README.md).
+icons = ["assets/icon.png", "assets/icon.ico", "assets/icon.icns"]
 formats = ["nsis", "appimage", "app"]
 # macOS: the app's name in each language (menu bar, Dock, Finder). Packages for the
 # other systems get these two small files too, unused.
