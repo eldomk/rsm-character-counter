@@ -755,10 +755,16 @@ fn main() -> Result<(), slint::PlatformError> {
                 apply_to_wm(false);
             }
         }
+        // Windows: the corners are left to the system (Windows 11 rounds them, Windows 10
+        // keeps them square). A transparent window would show black corners there.
+        #[cfg(windows)]
+        ui.set_wm_rounds_corners(true);
         let app = app.clone();
         ui.on_rounded_corners_changed(move |rounded| {
             #[cfg(unix)]
             apply_to_wm(rounded);
+            #[cfg(windows)]
+            set_windows_corner_preference(&app.ui(), rounded);
             let mut settings = app.settings.borrow_mut();
             if settings.rounded_corners != rounded {
                 settings.rounded_corners = rounded;
@@ -767,6 +773,19 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     ui.set_counts(to_ui_counts(counter::count("")));
+
+    // ---- Minimize ---------------------------------------------------------------
+    // Through winit directly: Slint's `minimized` property can stay set after the window
+    // was restored from the taskbar (on some Windows setups), and setting it again then
+    // changes nothing.
+    {
+        let weak = ui.as_weak();
+        ui.on_minimize(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| w.set_minimized(true));
+            }
+        });
+    }
 
     // ---- Text & counting ----------------------------------------------------
     {
@@ -1238,6 +1257,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     ui.show()?;
+    #[cfg(windows)]
+    set_windows_corner_preference(&ui, ui.get_rounded_corners());
     // GNOME: read the clipboard through a hidden text field's paste, i.e. Slint's own
     // Wayland clipboard, which works while the window has focus.
     #[cfg(target_os = "linux")]
@@ -1310,6 +1331,20 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     }
     Ok(())
+}
+
+/// Windows 11: asks the system to round the window's corners, or not. Windows 10 has
+/// square corners whatever is asked.
+#[cfg(windows)]
+fn set_windows_corner_preference(ui: &MainWindow, rounded: bool) {
+    use slint::winit_030::winit::platform::windows::{CornerPreference, WindowExtWindows};
+    ui.window().with_winit_window(|w| {
+        w.set_corner_preference(if rounded {
+            CornerPreference::Round
+        } else {
+            CornerPreference::DoNotRound
+        });
+    });
 }
 
 /// macOS: starts the .app again, which now holds the new version. `open -n` starts a new

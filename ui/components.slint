@@ -309,7 +309,8 @@ export component TextArea {
         }
     }
 
-    if root.text == "": Text {
+    // Also hidden while an input method composes text, which is not in `text` yet.
+    if root.text == "" && input.preedit-text == "": Text {
         x: 16px;
         y: 12px;
         text: root.placeholder;
