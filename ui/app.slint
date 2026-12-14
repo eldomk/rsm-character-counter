@@ -6,7 +6,7 @@ import { Palette } from "std-widgets.slint";
 import { M3 } from "theme.slint";
 import {
     I18n, TooltipState, IconButton, IconButtonVariant, TextButton, Checkbox, TextArea,
-    CountRow, Divider, MenuBarItem, MenuSurface, MenuItem, WindowControlButton,
+    CountRow, Divider, MenuBarItem, MenuSurface, DropdownItem, WindowControlButton,
 } from "components.slint";
 
 export enum ThemeMode { light, dark, auto }
@@ -353,6 +353,10 @@ export component MainWindow inherits Window {
 
     // ---- Keyboard ------------------------------------------------------------
     function handle-menu-keys(event: KeyEvent) -> EventResult {
+        // macOS uses the system menu bar (and Option types characters).
+        if (root.platform-macos) {
+            return EventResult.reject;
+        }
         if (event.text == Key.Alt) {
             if (!root.alt-pressed) {
                 root.alt-pressed = true;
@@ -425,6 +429,37 @@ export component MainWindow inherits Window {
         single-line: false;
     }
 
+    // ---- macOS: the system menu bar ---------------------------------------------------
+    // Same menus as the in-window menu bar elsewhere. About and Quit move to the
+    // application menu. Toggles are bound both ways: the system menu flips `checked`.
+    if root.platform-macos: MenuBar {
+        Menu {
+            title: @tr("File");
+            MenuItem { title: @tr("Open .txt"); shortcut: @keys(Control + "o"); activated => { root.open-file(); } }
+            MenuItem { title: @tr("Save as .txt"); shortcut: @keys(Control + "s"); activated => { root.save-file(); } }
+            MenuItem { title: @tr("Quit"); role: MenuItemRole.quit; activated => { root.quit(); } }
+        }
+        Menu {
+            title: @tr("Tools");
+            MenuItem { title: @tr("Copy all text"); shortcut: @keys(Control + Shift + "c"); activated => { root.copy-text(); } }
+            MenuItem { title: @tr("Clear all text"); shortcut: @keys(Control + Shift + "d"); activated => { root.clear-text(); } }
+            MenuSeparator { }
+            // Always on in compact mode.
+            MenuItem { title: @tr("Auto-fetch clipboard"); shortcut: @keys(Control + Shift + "b"); checkable: true; checked <=> root.auto-clipboard; enabled: !root.compact; }
+            MenuItem { title: @tr("Always on top"); shortcut: @keys(Control + Shift + "t"); checkable: true; checked <=> root.pinned; enabled: !root.pin-unsupported; }
+            MenuItem { title: @tr("Compact mode"); shortcut: @keys(Control + Shift + "m"); checkable: true; checked <=> root.compact; }
+            MenuSeparator { }
+            MenuItem { title: root.theme-label(); activated => { root.cycle-theme(); } }
+            MenuItem { title: root.language-label(); activated => { root.cycle-language(); } }
+        }
+        Menu {
+            title: @tr("Help");
+            MenuItem { title: @tr("How to use"); activated => { root.open-manual(); } }
+            MenuItem { title: @tr("Check for updates..."); activated => { root.check-updates(); } }
+            MenuItem { title: @tr("About"); role: MenuItemRole.about; activated => { root.show-about(); } }
+        }
+    }
+
     frame := Rectangle {
         width: 100%;
         height: 100%;
@@ -476,7 +511,7 @@ export component MainWindow inherits Window {
             }
 
             capture-key-released(event) => {
-                if (event.text == Key.Alt) {
+                if (event.text == Key.Alt && !root.platform-macos) {
                     if (root.alt-pressed && !root.alt-action-taken && !root.dialog-visible) {
                         root.focused-bar = 0;
                     }
@@ -700,6 +735,8 @@ export component MainWindow inherits Window {
                     spacing: 4px;
 
                     bar-file := MenuBarItem {
+                        visible: !root.platform-macos;
+                        max-width: root.platform-macos ? 0 : 1000px;
                         text: @tr("File");
                         mnemonic: "F";
                         show-mnemonic: root.alt-pressed;
@@ -709,6 +746,8 @@ export component MainWindow inherits Window {
                         changed has-hover => { if (self.has-hover) { root.bar-hovered(0); } }
                     }
                     bar-tool := MenuBarItem {
+                        visible: !root.platform-macos;
+                        max-width: root.platform-macos ? 0 : 1000px;
                         text: @tr("Tools");
                         mnemonic: "T";
                         show-mnemonic: root.alt-pressed;
@@ -718,6 +757,8 @@ export component MainWindow inherits Window {
                         changed has-hover => { if (self.has-hover) { root.bar-hovered(1); } }
                     }
                     bar-help := MenuBarItem {
+                        visible: !root.platform-macos;
+                        max-width: root.platform-macos ? 0 : 1000px;
                         text: @tr("Help");
                         mnemonic: "H";
                         show-mnemonic: root.alt-pressed;
@@ -773,9 +814,9 @@ export component MainWindow inherits Window {
                 file-items := VerticalLayout {
                     padding-top: 4px;
                     padding-bottom: 4px;
-                    MenuItem { text: @tr("Open .txt"); icon: @image-url("icons/ms-file-open.svg"); shortcut: "Ctrl+O"; highlighted: root.selected-index == 0; activated => { root.activate(0, 0); } hovered => { root.selected-index = 0; } }
-                    MenuItem { text: @tr("Save as .txt"); icon: @image-url("icons/ms-save.svg"); shortcut: "Ctrl+S"; highlighted: root.selected-index == 1; activated => { root.activate(0, 1); } hovered => { root.selected-index = 1; } }
-                    MenuItem { text: @tr("Quit"); icon: @image-url("icons/ms-exit-to-app.svg"); highlighted: root.selected-index == 2; activated => { root.activate(0, 2); } hovered => { root.selected-index = 2; } }
+                    DropdownItem { text: @tr("Open .txt"); icon: @image-url("icons/ms-file-open.svg"); shortcut: "Ctrl+O"; highlighted: root.selected-index == 0; activated => { root.activate(0, 0); } hovered => { root.selected-index = 0; } }
+                    DropdownItem { text: @tr("Save as .txt"); icon: @image-url("icons/ms-save.svg"); shortcut: "Ctrl+S"; highlighted: root.selected-index == 1; activated => { root.activate(0, 1); } hovered => { root.selected-index = 1; } }
+                    DropdownItem { text: @tr("Quit"); icon: @image-url("icons/ms-exit-to-app.svg"); highlighted: root.selected-index == 2; activated => { root.activate(0, 2); } hovered => { root.selected-index = 2; } }
                 }
             }
 
@@ -788,14 +829,14 @@ export component MainWindow inherits Window {
                     padding-top: 4px;
                     padding-bottom: 4px;
                     spacing: 2px;
-                    MenuItem { text: @tr("Copy all text"); icon: @image-url("icons/ms-content-copy.svg"); shortcut: "Ctrl+Shift+C"; highlighted: root.selected-index == 0; activated => { root.activate(1, 0); } hovered => { root.selected-index = 0; } }
-                    MenuItem { text: @tr("Clear all text"); icon: @image-url("icons/ms-delete.svg"); shortcut: "Ctrl+Shift+D"; highlighted: root.selected-index == 1; activated => { root.activate(1, 1); } hovered => { root.selected-index = 1; } }
-                    MenuItem { text: @tr("Auto-fetch clipboard"); icon: @image-url("icons/ms-content-paste-go.svg"); shortcut: "Ctrl+Shift+B"; is-toggle: true; checked: root.auto-clipboard; highlighted: root.selected-index == 2; activated => { root.activate(1, 2); } hovered => { root.selected-index = 2; } }
-                    MenuItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; enabled: !root.pin-unsupported; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
-                    MenuItem { text: @tr("Compact mode"); icon: @image-url("icons/ms-close-fullscreen.svg"); shortcut: "Ctrl+Shift+M"; is-toggle: true; checked: root.compact; highlighted: root.selected-index == 4; activated => { root.activate(1, 4); } hovered => { root.selected-index = 4; } }
-                    if !root.platform-macos: MenuItem { text: @tr("Round window corners"); icon: @image-url("icons/ms-rounded-corner.svg"); is-toggle: true; checked: root.rounded-corners; highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
-                    MenuItem { text: root.theme-label(); icon: root.menu-theme-icon(); highlighted: root.selected-index == root.tool-theme-index; activated => { root.activate(1, root.tool-theme-index); } hovered => { root.selected-index = root.tool-theme-index; } }
-                    MenuItem { text: root.language-label(); icon: @image-url("icons/ms-translate.svg"); highlighted: root.selected-index == root.tool-theme-index + 1; activated => { root.activate(1, root.tool-theme-index + 1); } hovered => { root.selected-index = root.tool-theme-index + 1; } }
+                    DropdownItem { text: @tr("Copy all text"); icon: @image-url("icons/ms-content-copy.svg"); shortcut: "Ctrl+Shift+C"; highlighted: root.selected-index == 0; activated => { root.activate(1, 0); } hovered => { root.selected-index = 0; } }
+                    DropdownItem { text: @tr("Clear all text"); icon: @image-url("icons/ms-delete.svg"); shortcut: "Ctrl+Shift+D"; highlighted: root.selected-index == 1; activated => { root.activate(1, 1); } hovered => { root.selected-index = 1; } }
+                    DropdownItem { text: @tr("Auto-fetch clipboard"); icon: @image-url("icons/ms-content-paste-go.svg"); shortcut: "Ctrl+Shift+B"; is-toggle: true; checked: root.auto-clipboard; highlighted: root.selected-index == 2; activated => { root.activate(1, 2); } hovered => { root.selected-index = 2; } }
+                    DropdownItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; enabled: !root.pin-unsupported; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
+                    DropdownItem { text: @tr("Compact mode"); icon: @image-url("icons/ms-close-fullscreen.svg"); shortcut: "Ctrl+Shift+M"; is-toggle: true; checked: root.compact; highlighted: root.selected-index == 4; activated => { root.activate(1, 4); } hovered => { root.selected-index = 4; } }
+                    if !root.platform-macos: DropdownItem { text: @tr("Round window corners"); icon: @image-url("icons/ms-rounded-corner.svg"); is-toggle: true; checked: root.rounded-corners; highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
+                    DropdownItem { text: root.theme-label(); icon: root.menu-theme-icon(); highlighted: root.selected-index == root.tool-theme-index; activated => { root.activate(1, root.tool-theme-index); } hovered => { root.selected-index = root.tool-theme-index; } }
+                    DropdownItem { text: root.language-label(); icon: @image-url("icons/ms-translate.svg"); highlighted: root.selected-index == root.tool-theme-index + 1; activated => { root.activate(1, root.tool-theme-index + 1); } hovered => { root.selected-index = root.tool-theme-index + 1; } }
                 }
             }
 
@@ -807,9 +848,9 @@ export component MainWindow inherits Window {
                 help-items := VerticalLayout {
                     padding-top: 4px;
                     padding-bottom: 4px;
-                    MenuItem { text: @tr("How to use"); icon: @image-url("icons/ms-help.svg"); highlighted: root.selected-index == 0; activated => { root.activate(2, 0); } hovered => { root.selected-index = 0; } }
-                    MenuItem { text: @tr("Check for updates..."); icon: @image-url("icons/ms-update.svg"); highlighted: root.selected-index == 1; activated => { root.activate(2, 1); } hovered => { root.selected-index = 1; } }
-                    MenuItem { text: @tr("About"); icon: @image-url("icons/ms-info.svg"); highlighted: root.selected-index == 2; activated => { root.activate(2, 2); } hovered => { root.selected-index = 2; } }
+                    DropdownItem { text: @tr("How to use"); icon: @image-url("icons/ms-help.svg"); highlighted: root.selected-index == 0; activated => { root.activate(2, 0); } hovered => { root.selected-index = 0; } }
+                    DropdownItem { text: @tr("Check for updates..."); icon: @image-url("icons/ms-update.svg"); highlighted: root.selected-index == 1; activated => { root.activate(2, 1); } hovered => { root.selected-index = 1; } }
+                    DropdownItem { text: @tr("About"); icon: @image-url("icons/ms-info.svg"); highlighted: root.selected-index == 2; activated => { root.activate(2, 2); } hovered => { root.selected-index = 2; } }
                 }
             }
 
