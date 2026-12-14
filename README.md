@@ -61,10 +61,10 @@ cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31
 NO_STRIP=true cargo packager --release --target x86_64-unknown-linux-gnu -f appimage
 ```
 
-macOS 用のディスクイメージ（.dmg、中身は .app）は、Mac 上で作成します。メニューバーなどに表示されるアプリ名は、.app にしたときに言語に合わせて「RSM文字数カウンター」/「RSM Character Counter」になります（`cargo run` で起動したときは実行ファイル名で表示されます）。
+macOS 用のディスクイメージ（.dmg、中身は .app）は、Mac 上で次のスクリプトで作成します。.app を作り、アドホック署名（Apple Developer ID を使わない署名）を付けてから .dmg にまとめます。メニューバーなどに表示されるアプリ名は、.app にしたときに言語に合わせて「RSM文字数カウンター」/「RSM Character Counter」になります（`cargo run` で起動したときは実行ファイル名で表示されます）。
 
 ```bash
-cargo packager --release -f dmg
+sh packaging/macos/make-dmg.sh
 ```
 
 `target/packages` に出力されます。Windows のインストーラーは Windows 上で、AppImage は Linux 上で、.dmg は Mac 上でビルドしてください。
@@ -127,6 +127,7 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
   - Hyprland: ウィンドウをフローティングにしてピン留めします（ピン留め中はすべてのワークスペースに表示されます）。解除するとタイル配置に戻ります。
   - GNOME: アプリから最前面に固定する方法がないため、ツールバーのボタンとメニューの項目は無効になっています。代わりに、メニューバーの何もない部分を右クリックするか Alt+スペースで開くウィンドウメニューから、「常に手前に表示」を選んでください。
 - 新しいバージョンがあると、起動時にお知らせします。Windows のインストーラー版と Linux の AppImage では、「今すぐ更新」を押すとダウンロードとインストールを行い、アプリを再起動します（v2.0.1 から。v2.0.0 からは一度だけ手動で入れ替えてください）。それ以外の場合は、ダウンロードページをご案内します。「後で」を選んだ場合は、メニューバー右上（ウィンドウのボタンの左）に黄色の更新ボタンが表示され、そこからいつでも更新できます。
+- macOS 版は Apple の公証を受けていないため、初めて開くときに「開けません」と表示されます。その場合は、.dmg からアプリを「アプリケーション」フォルダにドラッグしてから一度開こうとし、表示を閉じたあと、「システム設定」→「プライバシーとセキュリティ」の下の方にある「このまま開く」を押してください。次回からは普通に開けます。
 - 本ソフトウェアは、業務でお使いいただくこと（商用利用）を含め、無料で自由にご利用いただけます。
 - 本ソフトウェアは **GNU Affero General Public License v3 (AGPL-3.0 license)**
   に基づいており、このライセンスの範囲内でソースコードの改変やフォークを自由に行っていただけます。ご利用の際は、必ずライセンスの条項を遵守してください。

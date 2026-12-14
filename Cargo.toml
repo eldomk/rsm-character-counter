@@ -47,7 +47,7 @@ strip = true
 # ---- Packaging (cargo-packager) ----------------------------------------------------
 # Windows: `cargo packager --release -f nsis`     -> one-click installer (.exe)
 # Linux:   `cargo packager --release -f appimage` -> AppImage
-# macOS:   `cargo packager --release -f dmg`      -> disk image with the .app
+# macOS:   `sh packaging/macos/make-dmg.sh`       -> disk image with the ad-hoc signed .app
 # Output goes to target/packages.
 [package.metadata.packager]
 # Used for the output file names: rsm-character-counter_<version>_<arch>-setup.exe
@@ -62,7 +62,7 @@ license-file = "LICENSE"
 before-packaging-command = "cargo build --release"
 out-dir = "target/packages"
 icons = ["assets/icon.png", "assets/icon.ico"]
-formats = ["nsis", "appimage", "dmg"]
+formats = ["nsis", "appimage", "app"]
 # macOS: the app's name in each language (menu bar, Dock, Finder). Packages for the
 # other systems get these two small files too, unused.
 resources = [
