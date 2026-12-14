@@ -34,14 +34,15 @@ export component MainWindow inherits Window {
     preferred-width: 800px;
     preferred-height: 800px;
     min-width: root.compact ? 420px : 540px;
-    min-height: root.compact ? 340px : 600px;
+    // Compact mode: fixed size, the height following the detailed counts (see Rust).
+    min-height: root.compact ? root.compact-height : 600px;
     max-width: root.compact ? 420px : 100000px;
-    max-height: root.compact ? 585px : 100000px;
+    max-height: root.compact ? root.compact-height : 100000px;
     always-on-top: root.pinned;
     // Like the legacy version: the in-window menu bar is the title bar.
     // macOS keeps its native traffic lights over a transparent title bar instead.
     no-frame: !root.platform-macos;
-    resize-border-width: root.is-maximized ? 0 : 6px;
+    resize-border-width: root.is-maximized || root.compact ? 0 : 6px;
 
     // ---- Window frame ----------------------------------------------------
     in property <bool> platform-macos: false;
@@ -98,6 +99,8 @@ export component MainWindow inherits Window {
     // Compact mode: the window height that fits the content, so the window follows the
     // detailed counts being expanded or collapsed.
     out property <length> compact-fit-height: root.bar-height + main-layout.min-height;
+    // Never below the compact minimum (COMPACT_SIZE in Rust).
+    private property <length> compact-height: max(340px, ceil(root.compact-fit-height / 1px) * 1px);
     callback compact-fit-changed();
     changed details-visible => {
         if (root.compact) {

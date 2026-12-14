@@ -844,7 +844,9 @@ fn main() -> Result<(), slint::PlatformError> {
 
                 window.set_maximized(false);
                 let (w, h) = if compact {
-                    (COMPACT_SIZE.0, compact_height(&ui))
+                    let h = compact_height(&ui);
+                    SHOWN_COMPACT_HEIGHT.store(h as u32, Ordering::Release);
+                    (COMPACT_SIZE.0, h)
                 } else {
                     NORMAL_SIZE
                 };
@@ -913,14 +915,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     return;
                 };
                 let height = compact_height(&ui);
+                #[cfg_attr(not(unix), allow(unused_variables))]
+                let before = SHOWN_COMPACT_HEIGHT.swap(height as u32, Ordering::AcqRel);
                 #[cfg(unix)]
                 if let Some(hypr) = hyprland::Hyprland::detect() {
                     // Floating in compact mode: resized through Hyprland like on entering it.
                     std::thread::spawn(move || {
                         if let Some(info) = hypr.main_window() {
-                            // Keep the top edge in place: Hyprland resizes around the center.
+                            // Keep the top edge in place. Hyprland resizes around the center,
+                            // and may already have done so to honor the new size limits.
+                            let (x, y) = info.position;
+                            let top = y + (info.size.1 - before as i64) / 2;
                             hypr.resize(&info.address, COMPACT_SIZE.0 as u32, height as u32);
-                            hypr.move_to(&info.address, info.position.0, info.position.1);
+                            hypr.move_to(&info.address, x, top);
                         }
                     });
                     return;
@@ -1088,6 +1095,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
 /// Compact-mode window height: fits the content (taller with the detailed counts open),
 /// never below the compact minimum.
+/// The compact height last applied to the window.
+static SHOWN_COMPACT_HEIGHT: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(COMPACT_SIZE.1 as u32);
+
 fn compact_height(ui: &MainWindow) -> f32 {
     ui.get_compact_fit_height().ceil().max(COMPACT_SIZE.1)
 }
