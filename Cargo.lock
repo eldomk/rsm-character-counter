@@ -3965,6 +3965,7 @@ name = "rsm-character-counter"
 version = "2.0.0"
 dependencies = [
  "arboard",
+ "clipboard-win",
  "dirs",
  "encoding_rs",
  "rfd",

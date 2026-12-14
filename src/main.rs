@@ -30,7 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use i18n::tr;
@@ -42,7 +42,16 @@ use slint::{ComponentHandle, LogicalSize, Timer, TimerMode};
 
 slint::include_modules!();
 
+/// How often the clipboard is checked while auto-fetch is on. Windows only reads a
+/// change counter on each tick, so it can afford to look more often.
+#[cfg(windows)]
+const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(250);
+#[cfg(not(windows))]
 const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(500);
+/// Pause between seeing a clipboard change and reading it (Windows).
+const CLIPBOARD_SETTLE_DELAY: Duration = Duration::from_millis(50);
+/// Ticks a change is retried for when the clipboard cannot be read.
+const CLIPBOARD_MAX_RETRIES: u32 = 4;
 const COMPACT_SIZE: (f32, f32) = (420.0, 340.0);
 const NORMAL_SIZE: (f32, f32) = (800.0, 800.0);
 /// Must match the normal-mode minimum size in ui/app.slint.
@@ -827,19 +836,52 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     // ---- Clipboard auto-fetch ------------------------------------------------------------
-    let (poll_tx, poll_rx) = mpsc::channel::<()>();
-    let in_flight = Arc::new(AtomicBool::new(false));
+    // Polled on a thread of its own rather than from a UI timer, so it keeps running
+    // whatever the event loop is doing (window in the background, a modal move/resize
+    // loop on Windows, ...).
+    let auto_fetch = Arc::new(AtomicBool::new(ui.get_auto_clipboard()));
+    {
+        let auto_fetch = auto_fetch.clone();
+        ui.on_auto_clipboard_changed(move |on| auto_fetch.store(on, Ordering::Release));
+    }
     {
         let weak = ui.as_weak();
         let last = app.last_clipboard.clone();
-        let in_flight = in_flight.clone();
         std::thread::spawn(move || {
-            while poll_rx.recv().is_ok() {
-                let text = clipboard::read_text();
-                in_flight.store(false, Ordering::Release);
-                let Some(text) = text.filter(|t| !t.is_empty()) else {
+            // Windows: the clipboard is only opened after its sequence number changes.
+            // Opening it on every tick can make copying fail in other apps that try to
+            // open it at the same moment.
+            let mut seen: Option<u32> = None;
+            let mut failed_reads = 0;
+            let mut was_on = false;
+            loop {
+                std::thread::sleep(CLIPBOARD_POLL_INTERVAL);
+                if !auto_fetch.load(Ordering::Acquire) {
+                    was_on = false;
+                    continue;
+                }
+                let change = clipboard::change_count();
+                if was_on && change.is_some() && change == seen {
+                    continue;
+                }
+                if was_on && change.is_some() {
+                    // Give the copying app a moment to finish putting its data on.
+                    std::thread::sleep(CLIPBOARD_SETTLE_DELAY);
+                }
+                was_on = true;
+                let text = clipboard::read_text().filter(|t| !t.is_empty());
+                let Some(text) = text else {
+                    // Busy (another app has it open) or no text: retry on the next ticks,
+                    // then give up on this change until the clipboard changes again.
+                    failed_reads += 1;
+                    if failed_reads >= CLIPBOARD_MAX_RETRIES {
+                        seen = change;
+                        failed_reads = 0;
+                    }
                     continue;
                 };
+                seen = change;
+                failed_reads = 0;
                 {
                     let mut last = last.lock().unwrap();
                     if *last == text {
@@ -847,7 +889,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     *last = text.clone();
                 }
-                let _ = weak.upgrade_in_event_loop(move |ui| {
+                let sent = weak.upgrade_in_event_loop(move |ui| {
                     if ui.get_auto_clipboard() {
                         APP.with(|cell| {
                             if let Some(app) = cell.borrow().as_ref() {
@@ -856,16 +898,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         });
                     }
                 });
-            }
-        });
-    }
-    let poll_timer = Timer::default();
-    {
-        let weak = ui.as_weak();
-        poll_timer.start(TimerMode::Repeated, CLIPBOARD_POLL_INTERVAL, move || {
-            let Some(ui) = weak.upgrade() else { return };
-            if ui.get_auto_clipboard() && !in_flight.swap(true, Ordering::AcqRel) {
-                let _ = poll_tx.send(());
+                if sent.is_err() {
+                    break; // the event loop is gone
+                }
             }
         });
     }

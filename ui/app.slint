@@ -151,9 +151,18 @@ export component MainWindow inherits Window {
         keys.focus();
     }
     // Auto-fetch replaces the text, so it must not leave the text box focused.
+    callback auto-clipboard-changed(bool);
     changed auto-clipboard => {
         if (root.auto-clipboard) {
             root.release-text-focus();
+        }
+        root.auto-clipboard-changed(root.auto-clipboard);
+    }
+
+    // Compact mode has no text box, so auto-fetch stays on there and cannot be turned off.
+    function toggle-auto-clipboard() {
+        if (!root.compact) {
+            root.auto-clipboard = !root.auto-clipboard;
         }
     }
 
@@ -207,7 +216,7 @@ export component MainWindow inherits Window {
         } else if (menu == 1) {
             if (index == 0) { root.copy-text(); }
             if (index == 1) { root.clear-text(); }
-            if (index == 2) { root.auto-clipboard = !root.auto-clipboard; }
+            if (index == 2) { root.toggle-auto-clipboard(); }
             if (index == 3) { root.pinned = !root.pinned; }
             // Positions below the corner option move up one on macOS, where it is hidden.
             let item = root.platform-macos && index >= 5 ? index + 1 : index;
@@ -399,7 +408,7 @@ export component MainWindow inherits Window {
                 if (event.modifiers.control && event.modifiers.shift && !event.modifiers.alt) {
                     if (key == "c") { root.copy-text(); return EventResult.accept; }
                     if (key == "d") { root.clear-text(); return EventResult.accept; }
-                    if (key == "b") { root.auto-clipboard = !root.auto-clipboard; return EventResult.accept; }
+                    if (key == "b") { root.toggle-auto-clipboard(); return EventResult.accept; }
                     if (key == "t") { root.pinned = !root.pinned; return EventResult.accept; }
                     if (key == "m") { root.compact = !root.compact; return EventResult.accept; }
                     if (key == "z") { root.redo(); return EventResult.accept; }
@@ -445,7 +454,7 @@ export component MainWindow inherits Window {
                     width: main-flick.width;
                     height: main-flick.content-height;
                     padding: root.compact ? 8px : 16px;
-                    padding-top: root.compact ? 4px : 8px;
+                    padding-top: 8px;
                     spacing: root.compact ? 8px : 16px;
                     alignment: root.compact ? LayoutAlignment.start : LayoutAlignment.stretch;
 
@@ -472,8 +481,7 @@ export component MainWindow inherits Window {
                             variant: IconButtonVariant.filled;
                             toggle: true;
                             selected: root.auto-clipboard;
-                            enabled: !root.compact;
-                            clicked => { root.auto-clipboard = !root.auto-clipboard; }
+                            clicked => { root.toggle-auto-clipboard(); }
                         }
                         IconButton {
                             icon: @image-url("icons/pin.svg");

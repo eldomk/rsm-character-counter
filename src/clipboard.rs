@@ -48,6 +48,19 @@ fn read_with_command() -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// A number that changes whenever the clipboard contents change, where the platform
+/// offers one that can be read without opening the clipboard (Windows).
+pub fn change_count() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        clipboard_win::raw::seq_num().map(|n| n.get())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Writes text to the clipboard. Call from the UI thread.
 pub fn write_text(text: &str) -> Result<(), String> {
     WRITER.with(|cell| {

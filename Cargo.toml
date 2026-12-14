@@ -22,6 +22,10 @@ dirs = "7"
 webbrowser = "1.2"
 ureq = { version = "3.6", features = ["json"] }
 
+[target.'cfg(windows)'.dependencies]
+# Clipboard sequence number, to see changes without opening the clipboard.
+clipboard-win = "5.4"
+
 [build-dependencies]
 slint-build = "~1.19"
 # Embeds the icon and version info into the Windows .exe.
