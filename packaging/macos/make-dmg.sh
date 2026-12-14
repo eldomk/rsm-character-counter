@@ -1,5 +1,9 @@
 #!/bin/sh
 # Builds the macOS disk image: target/packages/rsm-character-counter_<version>_<arch>.dmg
+# and the auto-update archive of the app next to it:
+#   rsm-character-counter_<version>_<arch>.app.tar.gz (+ .sig)
+# The archive is signed when CARGO_PACKAGER_SIGN_PRIVATE_KEY (and _PASSWORD) are set, as
+# for the other packages; packaging/make-latest-json.sh then adds it to latest.json.
 #
 # The .app gets an ad-hoc signature (no Apple Developer ID): with it, macOS no longer
 # calls the downloaded app "damaged" (which only a Terminal command could get past);
@@ -27,6 +31,24 @@ app=$out/rsm-character-counter.app
 
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
+
+# Auto-update archive: the signed .app in a .tar.gz (the updater replaces the installed
+# .app with its content). Architecture as the updater names it (aarch64 / x86_64).
+arch=$(uname -m)
+[ "$arch" = arm64 ] && arch=aarch64
+archive=$out/rsm-character-counter_${version}_${arch}.app.tar.gz
+rm -f "$archive" "$archive.sig"
+archive_dir=$(mktemp -d)
+ditto "$app" "$archive_dir/$app_name"
+# COPYFILE_DISABLE: no AppleDouble (._*) files, which would break the app's signature.
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$archive_dir" "$app_name"
+rm -rf "$archive_dir"
+if [ -n "${CARGO_PACKAGER_SIGN_PRIVATE_KEY:-}" ]; then
+    cargo packager signer sign "$archive"
+else
+    echo "CARGO_PACKAGER_SIGN_PRIVATE_KEY is not set: $archive is not signed," \
+        "so it cannot be offered as an auto-update." >&2
+fi
 
 work=$(mktemp -d)
 mount=""

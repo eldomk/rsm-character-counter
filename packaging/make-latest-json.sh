@@ -1,12 +1,15 @@
 #!/bin/sh
 # Writes target/packages/latest.json, the auto-update manifest of a release.
 #
-# Run after building both packages with the signing key set
+# Run after building the packages with the signing key set
 # (CARGO_PACKAGER_SIGN_PRIVATE_KEY), so that each has its .sig file next to it:
-#   target/packages/rsm-character-counter_<version>_x64-setup.exe(.sig)
-#   target/packages/rsm-character-counter_<version>_x86_64.AppImage(.sig)
-# Then upload latest.json to the release together with the two packages (the .sig
-# files are not needed there: their content is in latest.json).
+#   target/packages/rsm-character-counter_<version>_x64-setup.exe(.sig)       Windows
+#   target/packages/rsm-character-counter_<version>_x86_64.AppImage(.sig)     Linux
+#   target/packages/rsm-character-counter_<version>_<arch>.app.tar.gz(.sig)   macOS
+# The macOS archives (aarch64 and/or x86_64, from packaging/macos/make-dmg.sh on a Mac)
+# are copied here first; any that are missing are left out, with a warning.
+# Then upload latest.json to the release together with the packages (the .sig files are
+# not needed there: their content is in latest.json).
 #
 # Usage: packaging/make-latest-json.sh [version]   (default: the version in Cargo.toml)
 set -eu
@@ -30,21 +33,34 @@ done
 # The signatures are single-line base64, safe to put in JSON as is.
 sig() { tr -d '\r\n' < "$dir/$1.sig"; }
 
+# One "platforms" entry: key, file, format.
+entry() {
+    printf '    "%s": {\n' "$1"
+    printf '      "url": "%s/releases/download/v%s/%s",\n' "$repo" "$version" "$2"
+    printf '      "signature": "%s",\n' "$(sig "$2")"
+    printf '      "format": "%s"\n' "$3"
+    printf '    }'
+}
+
+entries=$(entry windows-x86_64 "$exe" nsis)
+entries="$entries,
+$(entry linux-x86_64 "$appimage" appimage)"
+for arch in aarch64 x86_64; do
+    app=rsm-character-counter_${version}_${arch}.app.tar.gz
+    if [ -f "$dir/$app" ] && [ -f "$dir/$app.sig" ]; then
+        entries="$entries,
+$(entry "macos-$arch" "$app" app)"
+    else
+        echo "Note: no signed $app: macOS $arch gets no auto-update." >&2
+    fi
+done
+
 cat > "$dir/latest.json" <<EOF
 {
   "version": "$version",
   "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "platforms": {
-    "windows-x86_64": {
-      "url": "$repo/releases/download/v$version/$exe",
-      "signature": "$(sig "$exe")",
-      "format": "nsis"
-    },
-    "linux-x86_64": {
-      "url": "$repo/releases/download/v$version/$appimage",
-      "signature": "$(sig "$appimage")",
-      "format": "appimage"
-    }
+$entries
   }
 }
 EOF

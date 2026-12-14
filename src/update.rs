@@ -5,8 +5,9 @@
 //! Update check against GitHub releases, and auto-update through cargo-packager-updater.
 //!
 //! The newest release (prereleases included) is found through the GitHub API. Its
-//! `latest.json` (made by `packaging/make-latest-json.sh`) names the installer / AppImage
-//! and its signature, checked against the public key in `packaging/updater.pub`.
+//! `latest.json` (made by `packaging/make-latest-json.sh`) names the installer (Windows),
+//! AppImage (Linux) or archived .app (macOS) and its signature, checked against the
+//! public key in `packaging/updater.pub`.
 
 use cargo_packager_updater::{Config, Update, UpdaterBuilder, semver::Version};
 use std::time::Duration;
@@ -112,15 +113,36 @@ pub fn check() -> Result<UpdateStatus, String> {
 }
 
 /// Whether this copy can replace itself: the Windows installer can always be run again,
-/// on Linux only an AppImage can be swapped (not a build run from elsewhere).
+/// on Linux only an AppImage can be swapped and on macOS only an installed .app (not a
+/// build run from elsewhere).
 fn can_self_update() -> bool {
     if cfg!(windows) {
         true
     } else if cfg!(target_os = "linux") {
         std::env::var_os("APPIMAGE").is_some()
+    } else if cfg!(target_os = "macos") {
+        macos_app_bundle().is_some()
     } else {
         false
     }
+}
+
+/// macOS: the .app this copy runs from, if it can be replaced. Not when run straight
+/// from the disk image (read-only) or from the read-only copy macOS makes of an app it
+/// has not let out of quarantine yet (App Translocation).
+pub fn macos_app_bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let macos_dir = exe.parent()?;
+    let bundle = macos_dir.parent()?.parent()?;
+    let in_bundle = macos_dir.ends_with("Contents/MacOS")
+        && bundle
+            .extension()
+            .is_some_and(|extension| extension == "app");
+    let path = bundle.to_string_lossy();
+    if !in_bundle || path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+        return None;
+    }
+    Some(bundle.to_path_buf())
 }
 
 /// The update described by the `latest.json` of release `tag`, if this copy can install

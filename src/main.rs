@@ -248,6 +248,7 @@ impl App {
     /// Downloads the update (showing its progress), checks its signature and installs it.
     /// Windows: the installer is started and this process exits; the installer starts the
     /// new version when done. Linux: the AppImage file is swapped and the app restarted.
+    /// macOS: the .app is swapped and the app restarted.
     fn start_update(&self, update: cargo_packager_updater::Update, pending: PendingUpdate) {
         let ui = self.ui();
         // In front of any other queued dialog, so nothing covers it.
@@ -323,7 +324,7 @@ impl App {
                     };
                     match result {
                         Ok(()) => {
-                            // Only reached on Linux: Windows exits in `install`.
+                            // Only reached on Linux and macOS: Windows exits in `install`.
                             RESTART_AFTER_UPDATE.set(true);
                             let _ = slint::quit_event_loop();
                         }
@@ -581,7 +582,7 @@ fn spawn_update_check(app: &Rc<App>, manual: bool) {
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
-    /// Set once an update was installed (Linux): start the new version on the way out.
+    /// Set once an update was installed (Linux, macOS): start the new version on the way out.
     static RESTART_AFTER_UPDATE: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -1302,13 +1303,32 @@ fn main() -> Result<(), slint::PlatformError> {
     APP.with(|cell| cell.borrow_mut().take());
 
     if RESTART_AFTER_UPDATE.get() {
-        restart_appimage();
+        if cfg!(target_os = "macos") {
+            restart_app_bundle();
+        } else {
+            restart_appimage();
+        }
     }
     Ok(())
 }
 
-/// Starts the AppImage again: it now holds the new version (the updater only installs
-/// AppImages). The new copy must not keep anything of this one's mount, which would
+/// macOS: starts the .app again, which now holds the new version. `open -n` starts a new
+/// instance even while this one is still on its way out.
+fn restart_app_bundle() {
+    let Some(bundle) = update::macos_app_bundle() else {
+        return;
+    };
+    if let Err(e) = std::process::Command::new("open")
+        .arg("-n")
+        .arg(&bundle)
+        .spawn()
+    {
+        eprintln!("Failed to restart {}: {e}", bundle.display());
+    }
+}
+
+/// Starts the AppImage again: it now holds the new version (on Linux the updater only
+/// installs AppImages). The new copy must not keep anything of this one's mount, which would
 /// otherwise stay mounted (and its runtime running) as long as the new version runs.
 fn restart_appimage() {
     let Some(appimage) = std::env::var_os("APPIMAGE") else {

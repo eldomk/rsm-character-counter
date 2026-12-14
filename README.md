@@ -89,7 +89,7 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
 
 ### 自動アップデート用のリリースの作り方
 
-アプリは起動時に GitHub のリリース（プレリリースを含む）から新しいバージョンを探し、そのリリースの `latest.json` に書かれたインストーラー（Windows）または AppImage（Linux）をダウンロードして入れ替えます。改ざんされたファイルを入れないように、ファイルには署名を付け、アプリに埋め込んだ公開鍵で確認します。
+アプリは起動時に GitHub のリリース（プレリリースを含む）から新しいバージョンを探し、そのリリースの `latest.json` に書かれたインストーラー（Windows）、AppImage（Linux）、.app をまとめた `.app.tar.gz`（macOS）をダウンロードして入れ替えます。改ざんされたファイルを入れないように、ファイルには署名を付け、アプリに埋め込んだ公開鍵で確認します。
 
 1. 署名用の鍵を作ります（最初の一回だけ）。秘密鍵はリポジトリの外に置き、必ずバックアップしてください。秘密鍵をなくすと、それ以降のバージョンを自動アップデートで配れなくなります。
 
@@ -99,7 +99,7 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
 
    生成された公開鍵（`updater.key.pub`）の中身を `packaging/updater.pub` に書いてコミットします。このファイルが空のビルドは自動アップデートを行わず、ダウンロードページの案内だけを出します。
 
-2. `Cargo.toml` のバージョンを上げてから、秘密鍵を指定して両方のパッケージを作ります（上記の手順に `CARGO_PACKAGER_SIGN_PRIVATE_KEY` などを付けます）。それぞれの隣に `.sig` ファイルができます。
+2. `Cargo.toml` のバージョンを上げてから、秘密鍵を環境変数に入れて、上記の手順で各パッケージを作ります（Linux で Windows と Linux、Mac で macOS）。それぞれの隣に `.sig` ファイルができます。Mac では `make-dmg.sh` が .dmg と一緒に `rsm-character-counter_<バージョン>_aarch64.app.tar.gz`（Intel Mac では `x86_64`）と、その `.sig` を作ります。
 
    ```bash
    export CARGO_PACKAGER_SIGN_PRIVATE_KEY="$(cat ~/.config/rsm-character-counter-signing/updater.key)"
@@ -109,13 +109,13 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
    export CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD="（鍵のパスワード）"
    ```
 
-3. `latest.json` を作ります。
+3. Mac で作った `.app.tar.gz` と `.sig` を Linux 側の `target/packages` にコピーしてから、`latest.json` を作ります。`.app.tar.gz` がない場合、macOS 版は自動アップデートの対象から外れ、ダウンロードページの案内になります。
 
    ```bash
    sh packaging/make-latest-json.sh
    ```
 
-4. GitHub に `v<バージョン>`（例: `v2.0.1`）のタグでリリースを作り、インストーラー、AppImage、`latest.json` の3つを添付します。`latest.json` はリリースごとに必要です。
+4. GitHub に `v<バージョン>`（例: `v2.0.1`）のタグでリリースを作り、インストーラー、AppImage、.dmg、`.app.tar.gz`、`latest.json` を添付します（`.sig` は不要です。中身は `latest.json` に入っています）。`latest.json` はリリースごとに必要です。
 
 **注意事項**
 - Linuxで使用する場合は、クリップボードの自動取得機能を正常に動作させるために、'wl-paste' (Wayland) または 'xclip' (X11) が必要です。これらのライブラリがなくてもアプリケーションは基本的な機能を利用できますが、クリップボードの自動取得が正しく機能しない可能性があります。お使いのディストリビューションのパッケージマネージャを使用してインストールしてください。
@@ -126,7 +126,7 @@ PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64
   - KDE Plasma: KWin に指示して最前面に固定します。
   - Hyprland: ウィンドウをフローティングにしてピン留めします（ピン留め中はすべてのワークスペースに表示されます）。解除するとタイル配置に戻ります。
   - GNOME: アプリから最前面に固定する方法がないため、ツールバーのボタンとメニューの項目は無効になっています。代わりに、メニューバーの何もない部分を右クリックするか Alt+スペースで開くウィンドウメニューから、「常に手前に表示」を選んでください。
-- 新しいバージョンがあると、起動時にお知らせします。Windows のインストーラー版と Linux の AppImage では、「今すぐ更新」を押すとダウンロードとインストールを行い、アプリを再起動します（v2.0.1 から。v2.0.0 からは一度だけ手動で入れ替えてください）。それ以外の場合は、ダウンロードページをご案内します。「後で」を選んだ場合は、メニューバー右上（ウィンドウのボタンの左）に黄色の更新ボタンが表示され、そこからいつでも更新できます。
+- 新しいバージョンがあると、起動時にお知らせします。Windows のインストーラー版、Linux の AppImage、「アプリケーション」フォルダなどに入れた macOS 版では、「今すぐ更新」を押すとダウンロードとインストールを行い、アプリを再起動します（v2.0.1 から。v2.0.0 からは一度だけ手動で入れ替えてください）。それ以外の場合は、ダウンロードページをご案内します。「後で」を選んだ場合は、メニューバー右上（ウィンドウのボタンの左）に黄色の更新ボタンが表示され、そこからいつでも更新できます。
 - macOS 版は Apple の公証を受けていないため、初めて開くときに「開けません」と表示されます。その場合は、.dmg からアプリを「アプリケーション」フォルダにドラッグしてから一度開こうとし、表示を閉じたあと、「システム設定」→「プライバシーとセキュリティ」の下の方にある「このまま開く」を押してください。次回からは普通に開けます。
 - 本ソフトウェアは、業務でお使いいただくこと（商用利用）を含め、無料で自由にご利用いただけます。
 - 本ソフトウェアは **GNU Affero General Public License v3 (AGPL-3.0 license)**
