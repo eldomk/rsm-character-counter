@@ -54,6 +54,7 @@ const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const CLIPBOARD_SETTLE_DELAY: Duration = Duration::from_millis(50);
 /// Ticks a change is retried for when the clipboard cannot be read.
 const CLIPBOARD_MAX_RETRIES: u32 = 4;
+/// Compact window size; the height grows to fit the detailed counts (`compact_height`).
 const COMPACT_SIZE: (f32, f32) = (420.0, 340.0);
 const NORMAL_SIZE: (f32, f32) = (800.0, 800.0);
 /// Must match the normal-mode minimum size in ui/app.slint.
@@ -842,7 +843,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
 
                 window.set_maximized(false);
-                let (w, h) = if compact { COMPACT_SIZE } else { NORMAL_SIZE };
+                let (w, h) = if compact {
+                    (COMPACT_SIZE.0, compact_height(&ui))
+                } else {
+                    NORMAL_SIZE
+                };
 
                 // Tiled windows ignore size requests: ask Hyprland to float/resize it.
                 // The window is then sized only through IPC so the two requests don't race.
@@ -892,6 +897,36 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
 
                 window.set_size(LogicalSize::new(w, h));
+            });
+        });
+    }
+
+    // ---- Compact mode: follow the detailed counts being expanded or collapsed -------------
+    {
+        let weak = ui.as_weak();
+        ui.on_compact_fit_changed(move || {
+            let weak = weak.clone();
+            // The detailed counts are only laid out after this change is handled: measure
+            // once the layout has caught up.
+            Timer::single_shot(Duration::from_millis(30), move || {
+                let Some(ui) = weak.upgrade().filter(|ui| ui.get_compact()) else {
+                    return;
+                };
+                let height = compact_height(&ui);
+                #[cfg(unix)]
+                if let Some(hypr) = hyprland::Hyprland::detect() {
+                    // Floating in compact mode: resized through Hyprland like on entering it.
+                    std::thread::spawn(move || {
+                        if let Some(info) = hypr.main_window() {
+                            // Keep the top edge in place: Hyprland resizes around the center.
+                            hypr.resize(&info.address, COMPACT_SIZE.0 as u32, height as u32);
+                            hypr.move_to(&info.address, info.position.0, info.position.1);
+                        }
+                    });
+                    return;
+                }
+                ui.window()
+                    .set_size(LogicalSize::new(COMPACT_SIZE.0, height));
             });
         });
     }
@@ -1049,4 +1084,10 @@ fn main() -> Result<(), slint::PlatformError> {
     app.manual.borrow_mut().take();
     APP.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+/// Compact-mode window height: fits the content (taller with the detailed counts open),
+/// never below the compact minimum.
+fn compact_height(ui: &MainWindow) -> f32 {
+    ui.get_compact_fit_height().ceil().max(COMPACT_SIZE.1)
 }

@@ -95,6 +95,15 @@ export component MainWindow inherits Window {
     in-out property <bool> compact: false;
     in-out property <ThemeMode> theme-mode: ThemeMode.auto;
     in-out property <bool> details-visible: false;
+    // Compact mode: the window height that fits the content, so the window follows the
+    // detailed counts being expanded or collapsed.
+    out property <length> compact-fit-height: root.bar-height + main-layout.min-height;
+    callback compact-fit-changed();
+    changed details-visible => {
+        if (root.compact) {
+            root.compact-fit-changed();
+        }
+    }
     out property <bool> effective-dark: M3.dark;
 
     // Snackbar
