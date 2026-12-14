@@ -430,14 +430,16 @@ export component MainWindow inherits Window {
     }
 
     // ---- macOS: the system menu bar ---------------------------------------------------
-    // Same menus as the in-window menu bar elsewhere. About and Quit move to the
-    // application menu. Toggles are bound both ways: the system menu flips `checked`.
+    // Same menus as the in-window menu bar elsewhere. Items with a role (About, Quit and
+    // the standard Services / Hide items) move to the application menu, wherever they are
+    // declared; they are given here only to translate them. Toggles are bound both ways:
+    // the system menu flips `checked`.
     if root.platform-macos: MenuBar {
         Menu {
             title: @tr("File");
             MenuItem { title: @tr("Open .txt"); shortcut: @keys(Control + "o"); activated => { root.open-file(); } }
             MenuItem { title: @tr("Save as .txt"); shortcut: @keys(Control + "s"); activated => { root.save-file(); } }
-            MenuItem { title: @tr("Quit"); role: MenuItemRole.quit; activated => { root.quit(); } }
+            MenuItem { title: @tr("Quit RSM Character Counter"); role: MenuItemRole.quit; activated => { root.quit(); } }
         }
         Menu {
             title: @tr("Tools");
@@ -456,7 +458,11 @@ export component MainWindow inherits Window {
             title: @tr("Help");
             MenuItem { title: @tr("How to use"); activated => { root.open-manual(); } }
             MenuItem { title: @tr("Check for updates..."); activated => { root.check-updates(); } }
-            MenuItem { title: @tr("About"); role: MenuItemRole.about; activated => { root.show-about(); } }
+            MenuItem { title: @tr("About RSM Character Counter"); role: MenuItemRole.about; activated => { root.show-about(); } }
+            MenuItem { title: @tr("Services"); role: MenuItemRole.services; }
+            MenuItem { title: @tr("Hide RSM Character Counter"); role: MenuItemRole.hide; }
+            MenuItem { title: @tr("Hide Others"); role: MenuItemRole.hide-others; }
+            MenuItem { title: @tr("Show All"); role: MenuItemRole.show-all; }
         }
     }
 

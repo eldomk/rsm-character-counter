@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the .app's Info.plist by cargo-packager. The names shown in the menu
+     bar, Dock and Finder are translated by the InfoPlist.strings next to this file. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>RSM Character Counter</string>
+	<key>CFBundleDisplayName</key>
+	<string>RSM Character Counter</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>

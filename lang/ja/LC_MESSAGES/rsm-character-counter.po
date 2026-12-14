@@ -163,3 +163,21 @@ msgstr "GNOME では「常に手前に表示」を使用できません。メニ
 
 msgid "Auto-fetch clipboard. On GNOME this only works while this window has focus: click the window after copying."
 msgstr "クリップボードの自動取得。GNOME では、このウィンドウにフォーカスがある間だけ取得できます。コピーした後にウィンドウをクリックしてください。"
+
+msgid "Quit RSM Character Counter"
+msgstr "RSM文字数カウンターを終了"
+
+msgid "About RSM Character Counter"
+msgstr "RSM文字数カウンターについて"
+
+msgid "Services"
+msgstr "サービス"
+
+msgid "Hide RSM Character Counter"
+msgstr "RSM文字数カウンターを隠す"
+
+msgid "Hide Others"
+msgstr "ほかを隠す"
+
+msgid "Show All"
+msgstr "すべてを表示"

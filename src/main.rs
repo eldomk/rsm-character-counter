@@ -587,14 +587,16 @@ thread_local! {
 
 fn main() -> Result<(), slint::PlatformError> {
     // macOS: keep the native traffic lights over a transparent title bar, with the
-    // content (our menu bar) extending underneath, like the legacy `hiddenInset` style.
+    // content (our bar) extending underneath, like the legacy `hiddenInset` style.
+    // Only for the main window, the first one created: windows are created with the
+    // executable's name as their title, so the title cannot tell them apart.
     #[cfg(target_os = "macos")]
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(|attributes| {
             use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
-            if attributes.title == "RSM文字数カウンター"
-                || attributes.title == "RSM Character Counter"
-            {
+            static MAIN_WINDOW_CREATED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !MAIN_WINDOW_CREATED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 attributes
                     .with_titlebar_transparent(true)
                     .with_fullsize_content_view(true)

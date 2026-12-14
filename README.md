@@ -61,7 +61,13 @@ cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31
 NO_STRIP=true cargo packager --release --target x86_64-unknown-linux-gnu -f appimage
 ```
 
-`target/packages` に出力されます。Windows のインストーラーは Windows 上で、AppImage は Linux 上でビルドしてください。
+macOS 用のディスクイメージ（.dmg、中身は .app）は、Mac 上で作成します。メニューバーなどに表示されるアプリ名は、.app にしたときに言語に合わせて「RSM文字数カウンター」/「RSM Character Counter」になります（`cargo run` で起動したときは実行ファイル名で表示されます）。
+
+```bash
+cargo packager --release -f dmg
+```
+
+`target/packages` に出力されます。Windows のインストーラーは Windows 上で、AppImage は Linux 上で、.dmg は Mac 上でビルドしてください。
 
 Linux から Windows のインストーラーを作る場合は、[cargo-xwin](https://github.com/rust-cross/cargo-xwin)（MSVC のライブラリを取得します。使用時に Microsoft のライセンスへ同意したものとみなされます）と、Wine で動かす Windows 版 NSIS（`~/.local/share/nsis-3.09` に展開）を使います。
 

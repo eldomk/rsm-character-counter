@@ -9,6 +9,9 @@
 //! Both the Lua dispatcher syntax (Hyprland 0.55+) and the classic
 //! `setfloating` / `resizewindowpixel` syntax are supported.
 
+// Only used on Linux; the module also builds on other Unix systems (macOS).
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
