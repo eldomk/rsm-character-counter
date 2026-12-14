@@ -607,6 +607,24 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         })
         .select()?;
+    // Windows: the main window gets its corner preference as it is created. Slint creates
+    // the native window only once the event loop runs, after `show()`, too late to set
+    // it then.
+    #[cfg(windows)]
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(|attributes| {
+            use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+            static MAIN_WINDOW_CREATED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !MAIN_WINDOW_CREATED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                attributes.with_corner_preference(windows_corner_preference(
+                    WINDOWS_ROUND_CORNERS.load(std::sync::atomic::Ordering::Relaxed),
+                ))
+            } else {
+                attributes
+            }
+        })
+        .select()?;
 
     let ui = MainWindow::new()?;
     ui.set_platform_macos(cfg!(target_os = "macos"));
@@ -1260,9 +1278,13 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    ui.show()?;
+    // Read by the window attributes hook as the native window is created.
     #[cfg(windows)]
-    set_windows_corner_preference(&ui, ui.get_rounded_corners());
+    WINDOWS_ROUND_CORNERS.store(
+        ui.get_rounded_corners(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    ui.show()?;
     // GNOME: read the clipboard through a hidden text field's paste, i.e. Slint's own
     // Wayland clipboard, which works while the window has focus.
     #[cfg(target_os = "linux")]
@@ -1337,18 +1359,31 @@ fn main() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
+/// Windows: whether the main window is created with rounded corners (the saved option),
+/// read by the window attributes hook in `main`.
+#[cfg(windows)]
+static WINDOWS_ROUND_CORNERS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+#[cfg(windows)]
+fn windows_corner_preference(
+    rounded: bool,
+) -> slint::winit_030::winit::platform::windows::CornerPreference {
+    use slint::winit_030::winit::platform::windows::CornerPreference;
+    if rounded {
+        CornerPreference::Round
+    } else {
+        CornerPreference::DoNotRound
+    }
+}
+
 /// Windows 11: asks the system to round the window's corners, or not. Windows 10 has
 /// square corners whatever is asked.
 #[cfg(windows)]
 fn set_windows_corner_preference(ui: &MainWindow, rounded: bool) {
-    use slint::winit_030::winit::platform::windows::{CornerPreference, WindowExtWindows};
-    ui.window().with_winit_window(|w| {
-        w.set_corner_preference(if rounded {
-            CornerPreference::Round
-        } else {
-            CornerPreference::DoNotRound
-        });
-    });
+    use slint::winit_030::winit::platform::windows::WindowExtWindows;
+    ui.window()
+        .with_winit_window(|w| w.set_corner_preference(windows_corner_preference(rounded)));
 }
 
 /// macOS: starts the .app again, which now holds the new version. `open -n` starts a new
