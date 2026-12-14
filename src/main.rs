@@ -18,6 +18,8 @@
 
 mod clipboard;
 mod counter;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod history;
 #[cfg(unix)]
 mod hyprland;
@@ -464,6 +466,65 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // ---- Window menu (right-click on the menu bar) -------------------------------------------
+    {
+        let weak = ui.as_weak();
+        ui.on_show_window_menu(move |x, y| {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.window().with_winit_window(|w| {
+                w.show_window_menu(slint::winit_030::winit::dpi::LogicalPosition::new(x, y));
+            });
+        });
+    }
+
+    // ---- Always on top on Wayland ----------------------------------------------------------
+    // Wayland has no way for apps to keep themselves above others, so winit ignores the
+    // window's flag there: ask the compositor directly where it offers a way (KDE Plasma
+    // through a KWin script, Hyprland by pinning). GNOME offers none to apps.
+    #[cfg(target_os = "linux")]
+    {
+        let hypr = hyprland::Hyprland::detect();
+        let kde = desktop::current() == desktop::Desktop::Kde;
+        if desktop::is_wayland() && (hypr.is_some() || kde) {
+            // Hyprland: whether pinning had to float a tiled window, to tile it again.
+            let floated_for_pin = Arc::new(AtomicBool::new(false));
+            ui.on_pinned_changed(move |pinned| {
+                let hypr = hypr.clone();
+                let floated_for_pin = floated_for_pin.clone();
+                std::thread::spawn(move || {
+                    let Some(hypr) = hypr else {
+                        if let Err(e) = desktop::kwin_set_keep_above(pinned) {
+                            eprintln!("Could not change keep-above through KWin: {e}");
+                        }
+                        return;
+                    };
+                    if pinned {
+                        // Compact mode turns pinning on as it starts: let it float and
+                        // resize the window first.
+                        std::thread::sleep(Duration::from_millis(150));
+                    }
+                    let Some(info) = hypr.main_window() else {
+                        return;
+                    };
+                    if pinned {
+                        // Hyprland can only pin floating windows.
+                        if !info.floating {
+                            hypr.set_floating(&info.address, true);
+                            floated_for_pin.store(true, Ordering::Release);
+                        }
+                        let info = hypr.main_window().unwrap_or(info);
+                        hypr.set_pinned(&info, true);
+                    } else {
+                        hypr.set_pinned(&info, false);
+                        if floated_for_pin.swap(false, Ordering::AcqRel) {
+                            hypr.set_floating(&info.address, false);
+                        }
+                    }
+                });
+            });
+        }
+    }
+
     // ---- Window corners: rounded unless turned off in the Tool menu -----------------
     {
         ui.set_rounded_corners(settings.rounded_corners);
@@ -840,6 +901,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // whatever the event loop is doing (window in the background, a modal move/resize
     // loop on Windows, ...).
     let auto_fetch = Arc::new(AtomicBool::new(ui.get_auto_clipboard()));
+    // GNOME (Wayland) lets only the focused app read the clipboard, and has no protocol
+    // for helpers like wl-paste to read it from the background. There the clipboard is
+    // read on the UI thread through Slint's own connection (see below), which works
+    // while the window has focus.
+    #[cfg(target_os = "linux")]
+    let gnome_clipboard = desktop::current() == desktop::Desktop::Gnome && desktop::is_wayland();
     {
         let auto_fetch = auto_fetch.clone();
         ui.on_auto_clipboard_changed(move |on| auto_fetch.store(on, Ordering::Release));
@@ -847,7 +914,14 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let weak = ui.as_weak();
         let last = app.last_clipboard.clone();
+        #[cfg(target_os = "linux")]
+        let gnome = gnome_clipboard;
+        #[cfg(not(target_os = "linux"))]
+        let gnome = false;
         std::thread::spawn(move || {
+            if gnome {
+                return; // polled from the UI thread instead
+            }
             // Windows: the clipboard is only opened after its sequence number changes.
             // Opening it on every tick can make copying fail in other apps that try to
             // open it at the same moment.
@@ -906,10 +980,41 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     ui.show()?;
+    // GNOME: read the clipboard through a hidden text field's paste, i.e. Slint's own
+    // Wayland clipboard, which works while the window has focus.
+    #[cfg(target_os = "linux")]
+    let _gnome_poll_timer = gnome_clipboard.then(|| {
+        let timer = Timer::default();
+        let weak = ui.as_weak();
+        let last = app.last_clipboard.clone();
+        timer.start(TimerMode::Repeated, CLIPBOARD_POLL_INTERVAL, move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_auto_clipboard() {
+                return;
+            }
+            let text = ui.invoke_read_clipboard().to_string();
+            if text.is_empty() {
+                return; // not focused, or no text on the clipboard
+            }
+            {
+                let mut last = last.lock().unwrap();
+                if *last == text {
+                    return;
+                }
+                *last = text.clone();
+            }
+            APP.with(|cell| {
+                if let Some(app) = cell.borrow().as_ref() {
+                    app.replace_text(&text);
+                }
+            });
+        });
+        timer
+    });
 
     // ---- Startup checks ----------------------------------------------------------------------
     #[cfg(target_os = "linux")]
-    if !settings.hide_clipboard_warning && !clipboard::has_linux_helpers() {
+    if !settings.hide_clipboard_warning && !gnome_clipboard && !clipboard::has_linux_helpers() {
         app.push_dialog(DialogSpec {
             title: tr("クリップボードライブラリの不足", "Clipboard tools missing").into(),
             message: tr("必要なクリップボードライブラリが見つかりません。\n\n\

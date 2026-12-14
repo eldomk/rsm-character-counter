@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 /// Main window titles (Japanese / English UI).
-const MAIN_WINDOW_TITLES: [&str; 2] = ["RSM文字数カウンター", "RSM Character Counter"];
+pub const MAIN_WINDOW_TITLES: [&str; 2] = ["RSM文字数カウンター", "RSM Character Counter"];
 
 pub struct WindowInfo {
     pub address: String,
@@ -25,6 +25,7 @@ pub struct WindowInfo {
     /// Hyprland's own maximized state (fullscreen mode 1). Unlike the xdg "maximized"
     /// flag clients receive, this is false for ordinary tiled and floating windows.
     pub maximized: bool,
+    pub pinned: bool,
 }
 
 #[derive(Clone)]
@@ -92,6 +93,7 @@ impl Hyprland {
             position: (client["at"][0].as_i64()?, client["at"][1].as_i64()?),
             size: (client["size"][0].as_i64()?, client["size"][1].as_i64()?),
             maximized: client["fullscreen"].as_i64() == Some(1),
+            pinned: client["pinned"].as_bool().unwrap_or(false),
         })
     }
 
@@ -139,6 +141,16 @@ impl Hyprland {
         )) || self
             .request(&format!("/setprop address:{address} rounding {value}"))
             .is_some_and(|reply| reply.trim() == "ok")
+    }
+
+    /// Pins the window (Hyprland's "always on top": above other windows, on every
+    /// workspace). Only floating windows can be pinned.
+    pub fn set_pinned(&self, info: &WindowInfo, pinned: bool) -> bool {
+        let address = &info.address;
+        let action = if pinned { "enable" } else { "disable" };
+        self.dispatch(&format!(
+            "hl.dsp.window.pin({{ action = \"{action}\", window = \"address:{address}\" }})"
+        )) || (info.pinned != pinned && self.dispatch(&format!("pin address:{address}")))
     }
 
     pub fn center(&self, address: &str) -> bool {

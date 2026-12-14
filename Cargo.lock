@@ -3977,6 +3977,7 @@ dependencies = [
  "ureq",
  "webbrowser",
  "winresource",
+ "zbus",
 ]
 
 [[package]]

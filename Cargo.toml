@@ -22,6 +22,10 @@ dirs = "7"
 webbrowser = "1.2"
 ureq = { version = "3.6", features = ["json"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# KDE Plasma: ask KWin over D-Bus to keep the window above others (Wayland).
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
 [target.'cfg(windows)'.dependencies]
 # Clipboard sequence number, to see changes without opening the clipboard.
 clipboard-win = "5.4"

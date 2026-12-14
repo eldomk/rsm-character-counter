@@ -49,6 +49,7 @@ export component MainWindow inherits Window {
     in property <bool> show-maximize-button: true;
     in property <bool> show-close-button: true;
     callback close-window();
+    callback show-window-menu(length, length);
     // Maximize requested while in compact mode: compact mode ends, then the window maximizes.
     callback maximize-from-compact();
 
@@ -78,6 +79,9 @@ export component MainWindow inherits Window {
     in property <int> cursor-request-serial;
     in-out property <bool> auto-clipboard: true;
     in-out property <bool> pinned: false;
+    // Wayland compositors ignore the window's always-on-top flag: Rust asks them directly.
+    callback pinned-changed(bool);
+    changed pinned => { root.pinned-changed(root.pinned); }
     in-out property <bool> compact: false;
     in-out property <ThemeMode> theme-mode: ThemeMode.auto;
     in-out property <bool> details-visible: false;
@@ -157,6 +161,14 @@ export component MainWindow inherits Window {
             root.release-text-focus();
         }
         root.auto-clipboard-changed(root.auto-clipboard);
+    }
+
+    // GNOME (Wayland) only lets the focused app read the clipboard: Rust reads it by
+    // pasting into this hidden field, which goes through Slint's own clipboard.
+    public function read-clipboard() -> string {
+        clip-probe.text = "";
+        clip-probe.paste();
+        return clip-probe.text;
     }
 
     // Compact mode has no text box, so auto-fetch stays on there and cannot be turned off.
@@ -377,6 +389,13 @@ export component MainWindow inherits Window {
     // compositor where it rounds windows itself (Hyprland). No `clip`: clipping is not
     // anti-aliased, so the few things reaching the corners (menu bar, dialog scrim) round
     // themselves with `window-corner-radius`.
+    clip-probe := TextInput {
+        visible: false;
+        width: 0;
+        height: 0;
+        single-line: false;
+    }
+
     frame := Rectangle {
         width: 100%;
         height: 100%;
@@ -625,6 +644,13 @@ export component MainWindow inherits Window {
                     TouchArea {
                         clicked => { root.release-text-focus(); }
                         double-clicked => { root.toggle-maximized(); }
+                        // Right-click: the window manager's own window menu, as on a
+                        // native title bar (GNOME offers "Always on Top" there).
+                        pointer-event(event) => {
+                            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                                root.show-window-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                            }
+                        }
                     }
                 }
 
