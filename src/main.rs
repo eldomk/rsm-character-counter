@@ -907,6 +907,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // while the window has focus.
     #[cfg(target_os = "linux")]
     let gnome_clipboard = desktop::current() == desktop::Desktop::Gnome && desktop::is_wayland();
+    // Shown on the toolbar: auto-fetch with a caveat, and no always-on-top.
+    #[cfg(target_os = "linux")]
+    {
+        ui.set_clipboard_needs_focus(gnome_clipboard);
+        ui.set_pin_unsupported(gnome_clipboard);
+    }
     {
         let auto_fetch = auto_fetch.clone();
         ui.on_auto_clipboard_changed(move |on| auto_fetch.store(on, Ordering::Release));

@@ -157,3 +157,9 @@ msgstr "言語: {}"
 
 msgid "System"
 msgstr "システム"
+
+msgid "Always on top is not available on GNOME. Right-click the menu bar to set it from the window menu."
+msgstr "GNOME では「常に手前に表示」を使用できません。メニューバーを右クリックして、ウィンドウメニューから設定してください。"
+
+msgid "Auto-fetch clipboard. On GNOME this only works while this window has focus: click the window after copying."
+msgstr "クリップボードの自動取得。GNOME では、このウィンドウにフォーカスがある間だけ取得できます。コピーした後にウィンドウをクリックしてください。"

@@ -25,7 +25,6 @@ export enum IconButtonVariant { standard, filled, tonal, danger }
 // M3 Expressive icon button.
 // - round at rest, morphs toward a square while pressed
 // - toggle buttons turn square when selected
-// - widens while pressed (button group behaviour)
 export component IconButton {
     in property <image> icon;
     in property <string> tooltip;
@@ -33,6 +32,9 @@ export component IconButton {
     in property <bool> toggle: false;
     in property <bool> selected: false;
     in property <bool> enabled: true;
+    // Selected toggle shown in the warning color with a "!" badge: on, with a caveat
+    // the tooltip explains.
+    in property <bool> warning: false;
     in property <length> size: 40px;
     in property <length> icon-size: 20px;
     callback clicked;
@@ -42,6 +44,7 @@ export component IconButton {
         if (!root.enabled) {
             return root.variant == IconButtonVariant.standard ? transparent : M3.on-surface.with-alpha(M3.disabled-container);
         }
+        if (root.toggle && root.selected && root.warning) { return M3.warning; }
         if (root.toggle) {
             if (root.variant == IconButtonVariant.standard) {
                 return root.selected ? M3.primary-container : transparent;
@@ -55,6 +58,7 @@ export component IconButton {
     }
     private property <color> content-color: {
         if (!root.enabled) { return M3.on-surface.with-alpha(M3.disabled-content); }
+        if (root.toggle && root.selected && root.warning) { return M3.on-warning; }
         if (root.toggle) {
             if (root.variant == IconButtonVariant.standard) {
                 return root.selected ? M3.on-primary-container : M3.on-surface-variant;
@@ -100,10 +104,32 @@ export component IconButton {
         }
     }
 
+    // Warning badge at the top-right corner, ringed in the surface color.
+    if root.toggle && root.selected && root.warning: Rectangle {
+        x: root.width - self.width + 3px;
+        y: -3px;
+        width: 16px;
+        height: 16px;
+        border-radius: self.width / 2;
+        background: M3.warning-badge;
+        border-width: 1.5px;
+        border-color: M3.surface;
+        Text {
+            text: "!";
+            color: M3.on-warning-badge;
+            font-size: 11px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Stays enabled when the button is not, so a disabled button still shows its
+    // tooltip (which says why).
     touch := TouchArea {
-        enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            if (!root.enabled) { return; }
             TooltipState.visible = false;
             root.clicked();
         }
@@ -446,10 +472,12 @@ export component MenuItem {
     in property <image> icon;
     in property <image> icon-checked: root.icon;
     in property <bool> highlighted;
+    in property <bool> enabled: true;
     callback activated;
     callback hovered;
 
     height: 44px;
+    opacity: root.enabled ? 1 : 0.38;
 
     private property <bool> active: root.is-toggle && root.checked;
 
@@ -515,6 +543,7 @@ export component MenuItem {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.activated(); }
         changed has-hover => {

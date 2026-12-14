@@ -79,6 +79,16 @@ export component MainWindow inherits Window {
     in property <int> cursor-request-serial;
     in-out property <bool> auto-clipboard: true;
     in-out property <bool> pinned: false;
+    // GNOME (Wayland): apps cannot keep themselves on top, and the clipboard can only be
+    // read while the window has focus.
+    in property <bool> pin-unsupported: false;
+    in property <bool> clipboard-needs-focus: false;
+
+    function toggle-pinned() {
+        if (!root.pin-unsupported) {
+            root.pinned = !root.pinned;
+        }
+    }
     // Wayland compositors ignore the window's always-on-top flag: Rust asks them directly.
     callback pinned-changed(bool);
     changed pinned => { root.pinned-changed(root.pinned); }
@@ -187,7 +197,7 @@ export component MainWindow inherits Window {
             root.pre-compact-auto-clipboard = root.auto-clipboard;
             root.pre-compact-pinned = root.pinned;
             root.auto-clipboard = true;
-            root.pinned = true;
+            root.pinned = !root.pin-unsupported;
         } else {
             root.auto-clipboard = root.pre-compact-auto-clipboard;
             root.pinned = root.pre-compact-pinned;
@@ -229,7 +239,7 @@ export component MainWindow inherits Window {
             if (index == 0) { root.copy-text(); }
             if (index == 1) { root.clear-text(); }
             if (index == 2) { root.toggle-auto-clipboard(); }
-            if (index == 3) { root.pinned = !root.pinned; }
+            if (index == 3) { root.toggle-pinned(); }
             // Positions below the corner option move up one on macOS, where it is hidden.
             let item = root.platform-macos && index >= 5 ? index + 1 : index;
             if (item == 4) { root.compact = !root.compact; }
@@ -428,7 +438,7 @@ export component MainWindow inherits Window {
                     if (key == "c") { root.copy-text(); return EventResult.accept; }
                     if (key == "d") { root.clear-text(); return EventResult.accept; }
                     if (key == "b") { root.toggle-auto-clipboard(); return EventResult.accept; }
-                    if (key == "t") { root.pinned = !root.pinned; return EventResult.accept; }
+                    if (key == "t") { root.toggle-pinned(); return EventResult.accept; }
                     if (key == "m") { root.compact = !root.compact; return EventResult.accept; }
                     if (key == "z") { root.redo(); return EventResult.accept; }
                     return EventResult.reject;
@@ -496,19 +506,25 @@ export component MainWindow inherits Window {
                         }
                         IconButton {
                             icon: @image-url("icons/clipboard.svg");
-                            tooltip: @tr("Auto-fetch clipboard");
+                            tooltip: root.clipboard-needs-focus
+                                ? @tr("Auto-fetch clipboard. On GNOME this only works while this window has focus: click the window after copying.")
+                                : @tr("Auto-fetch clipboard");
                             variant: IconButtonVariant.filled;
                             toggle: true;
                             selected: root.auto-clipboard;
+                            warning: root.clipboard-needs-focus;
                             clicked => { root.toggle-auto-clipboard(); }
                         }
                         IconButton {
                             icon: @image-url("icons/pin.svg");
-                            tooltip: @tr("Always on top");
+                            tooltip: root.pin-unsupported
+                                ? @tr("Always on top is not available on GNOME. Right-click the menu bar to set it from the window menu.")
+                                : @tr("Always on top");
                             variant: IconButtonVariant.filled;
                             toggle: true;
                             selected: root.pinned;
-                            clicked => { root.pinned = !root.pinned; }
+                            enabled: !root.pin-unsupported;
+                            clicked => { root.toggle-pinned(); }
                         }
                         IconButton {
                             icon: @image-url("icons/ms-close-fullscreen.svg");
@@ -742,7 +758,7 @@ export component MainWindow inherits Window {
                     MenuItem { text: @tr("Copy all text"); icon: @image-url("icons/ms-content-copy.svg"); shortcut: "Ctrl+Shift+C"; highlighted: root.selected-index == 0; activated => { root.activate(1, 0); } hovered => { root.selected-index = 0; } }
                     MenuItem { text: @tr("Clear all text"); icon: @image-url("icons/ms-delete.svg"); shortcut: "Ctrl+Shift+D"; highlighted: root.selected-index == 1; activated => { root.activate(1, 1); } hovered => { root.selected-index = 1; } }
                     MenuItem { text: @tr("Auto-fetch clipboard"); icon: @image-url("icons/ms-content-paste-go.svg"); shortcut: "Ctrl+Shift+B"; is-toggle: true; checked: root.auto-clipboard; highlighted: root.selected-index == 2; activated => { root.activate(1, 2); } hovered => { root.selected-index = 2; } }
-                    MenuItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
+                    MenuItem { text: @tr("Always on top"); icon: @image-url("icons/ms-keep.svg"); icon-checked: @image-url("icons/ms-keep-fill.svg"); shortcut: "Ctrl+Shift+T"; is-toggle: true; checked: root.pinned; enabled: !root.pin-unsupported; highlighted: root.selected-index == 3; activated => { root.activate(1, 3); } hovered => { root.selected-index = 3; } }
                     MenuItem { text: @tr("Compact mode"); icon: @image-url("icons/ms-close-fullscreen.svg"); shortcut: "Ctrl+Shift+M"; is-toggle: true; checked: root.compact; highlighted: root.selected-index == 4; activated => { root.activate(1, 4); } hovered => { root.selected-index = 4; } }
                     if !root.platform-macos: MenuItem { text: @tr("Round window corners"); icon: @image-url("icons/ms-rounded-corner.svg"); is-toggle: true; checked: root.rounded-corners; highlighted: root.selected-index == 5; activated => { root.activate(1, 5); } hovered => { root.selected-index = 5; } }
                     MenuItem { text: root.theme-label(); icon: root.menu-theme-icon(); highlighted: root.selected-index == root.tool-theme-index; activated => { root.activate(1, root.tool-theme-index); } hovered => { root.selected-index = root.tool-theme-index; } }
@@ -795,8 +811,15 @@ export component MainWindow inherits Window {
             }
 
             // ---- Tooltip ------------------------------------------------------------------
+            // Unwrapped width of the tooltip text (a wrapping Text reports no useful
+            // preferred width), so long tooltips wrap at 280px.
+            tip-measure := Text {
+                visible: false;
+                text: TooltipState.text;
+                font-size: M3.body-small;
+            }
             if TooltipState.visible: Rectangle {
-                width: tip-layout.preferred-width;
+                width: min(tip-measure.preferred-width + 16px, 280px, root.width - 8px);
                 height: tip-layout.preferred-height;
                 x: max(4px, min(root.width - self.width - 4px, TooltipState.x - self.width / 2));
                 y: TooltipState.y;
@@ -817,6 +840,7 @@ export component MainWindow inherits Window {
                         text: TooltipState.text;
                         color: M3.on-surface;
                         font-size: M3.body-small;
+                        wrap: word-wrap;
                     }
                 }
             }
