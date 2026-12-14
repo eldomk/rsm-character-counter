@@ -137,16 +137,6 @@ msgctxt "after-form-link"
 msgid "."
 msgstr "に送信して頂けると幸いです。"
 
-msgctxt "after-article-link"
-msgid "."
-msgstr "を参照して下さい"
-
-msgid "For details, see "
-msgstr "詳細な使い方は"
-
-msgid "this article (Japanese)"
-msgstr "こちらの記事"
-
 msgid "(Links open in your web browser.)"
 msgstr "(リンクは外部ブラウザで開きます)"
 

@@ -948,16 +948,6 @@ export component ManualWindow inherits Window {
                 }
             }
 
-            HorizontalLayout {
-                alignment: start;
-                Text { text: @tr("For details, see "); color: M3.on-surface-variant; font-size: M3.body-medium; }
-                Link {
-                    text: @tr("this article (Japanese)");
-                    url: "https://note.com/eldomk/n/n354603f861c7#7d6b7e80-2aec-4379-b166-e0e58805cb2e";
-                    open(url) => { root.open-url(url); }
-                }
-                Text { text: @tr("after-article-link" => "."); color: M3.on-surface-variant; font-size: M3.body-medium; }
-            }
             Text {
                 text: @tr("(Links open in your web browser.)");
                 color: M3.on-surface-variant;
