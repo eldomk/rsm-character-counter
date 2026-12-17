@@ -117,36 +117,6 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 PATH="$PWD/packaging/windows/bin:$PATH" cargo packager --release --target x86_64-pc-windows-msvc -f nsis
 ```
 
-### 自動アップデート用のリリースの作り方
-
-アプリは起動時に GitHub のリリース（プレリリースを含む）から新しいバージョンを探し、そのリリースの `latest.json` に書かれたインストーラー（Windows）、AppImage（Linux）、.app をまとめた `.app.tar.gz`（macOS）をダウンロードして入れ替えます。改ざんされたファイルを入れないように、ファイルには署名を付け、アプリに埋め込んだ公開鍵で確認します。
-
-1. 署名用の鍵を作ります（最初の一回だけ）。秘密鍵はリポジトリの外に置き、必ずバックアップしてください。秘密鍵をなくすと、それ以降のバージョンを自動アップデートで配れなくなります。
-
-   ```bash
-   cargo packager signer generate --path ~/.config/rsm-character-counter-signing/updater.key
-   ```
-
-   生成された公開鍵（`updater.key.pub`）の中身を `packaging/updater.pub` に書いてコミットします。このファイルが空のビルドは自動アップデートを行わず、ダウンロードページの案内だけを出します。
-
-2. `Cargo.toml` のバージョンを上げてから、秘密鍵を環境変数に入れて、上記の手順で各パッケージを作ります（Linux で Windows と Linux、Mac で macOS）。それぞれの隣に `.sig` ファイルができます。Mac では `make-dmg.sh` が .dmg と一緒に `rsm-character-counter_<バージョン>_aarch64.app.tar.gz`（Intel Mac では `x86_64`）と、その `.sig` を作ります。
-
-   ```bash
-   export CARGO_PACKAGER_SIGN_PRIVATE_KEY="$(cat ~/.config/rsm-character-counter-signing/updater.key)"
-   ```
-
-   ```bash
-   export CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD="（鍵のパスワード）"
-   ```
-
-3. Mac で作った `.app.tar.gz` と `.sig` を Linux 側の `target/packages` にコピーしてから、`latest.json` を作ります。`.app.tar.gz` がない場合、macOS 版は自動アップデートの対象から外れ、ダウンロードページの案内になります。
-
-   ```bash
-   sh packaging/make-latest-json.sh
-   ```
-
-4. GitHub に `v<バージョン>`（例: `v2.0.1`）のタグでリリースを作り、インストーラー、AppImage、.dmg、`.app.tar.gz`、`latest.json` を添付します（`.sig` は不要です。中身は `latest.json` に入っています）。`latest.json` はリリースごとに必要です。
-
 **注意事項**
 - Linuxで使用する場合は、クリップボードの自動取得機能を正常に動作させるために、'wl-paste' (Wayland) または 'xclip' (X11) が必要です。これらのライブラリがなくてもアプリケーションは基本的な機能を利用できますが、クリップボードの自動取得が正しく機能しない可能性があります。お使いのディストリビューションのパッケージマネージャを使用してインストールしてください。
 例(Debian/Ubuntuなど): `sudo apt install wl-clipboard` または `sudo apt install xclip`
